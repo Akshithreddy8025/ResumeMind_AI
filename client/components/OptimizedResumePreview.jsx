@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+
 const Section = ({ title, children }) => {
   return (
     <section className="resume-section">
@@ -17,8 +19,12 @@ const getTemplateClass = (selectedTemplate) => {
     return 'resume-template-modern'
   }
 
-  if (selectedTemplate === 'AI Engineer') {
+  if (selectedTemplate === 'AI Engineer' || selectedTemplate === 'AI/ML Engineer') {
     return 'resume-template-ai'
+  }
+
+  if (selectedTemplate === 'Software Engineer') {
+    return 'resume-template-modern'
   }
 
   if (selectedTemplate === 'Fresher Student') {
@@ -65,7 +71,9 @@ const formatSkillGroupName = (group) => {
 const OptimizedResumePreview = ({
   resume,
   selectedTemplate = 'ATS Classic',
-  onBack
+  onBack,
+  onSave,
+  saveMessage = ''
 }) => {
   if (!resume) return null
 
@@ -107,6 +115,27 @@ const OptimizedResumePreview = ({
             Back to Edit
           </button>
 
+          {resume.savedResumeId ? (
+            <>
+              <Link
+                href={`/resumes/${encodeURIComponent(String(resume.savedResumeId))}/edit`}
+                className="preview-secondary-btn"
+              >
+                Edit saved resume
+              </Link>
+              <Link
+                href={`/resumes/${encodeURIComponent(String(resume.savedResumeId))}/preview`}
+                className="preview-secondary-btn"
+              >
+                Open saved preview
+              </Link>
+            </>
+          ) : onSave ? (
+            <button type="button" onClick={onSave} className="preview-secondary-btn">
+              Save to workspace
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={handleDownloadPdf}
@@ -116,6 +145,8 @@ const OptimizedResumePreview = ({
           </button>
         </div>
       </div>
+
+      {saveMessage ? <p className="resume-preview-save-message no-print" role="status">{saveMessage}</p> : null}
 
       <div className="resume-download-area">
         <div className={`resume-paper resume-a4 ${templateClass}`}>
@@ -393,7 +424,7 @@ const OptimizedResumePreview = ({
             {
               safeText(
                 resume.templateRecommendation,
-                'Use a clean one-page ATS-friendly template.'
+                'No template recommendation was included in this resume.'
               )
             }
           </p>
@@ -428,7 +459,7 @@ const OptimizedResumePreview = ({
             {
               safeText(
                 resume.atsImprovementReason,
-                'This resume improves ATS readability by using confirmed skills, relevant keywords, and concise project bullets.'
+                'No ATS improvement explanation was included in this resume.'
               )
             }
           </p>

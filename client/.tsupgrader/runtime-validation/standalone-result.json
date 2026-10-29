@@ -1,0 +1,104 @@
+{
+  "planHash": "9cee1a990ba926fbf65db70283243cc192bad83862fef477ae8325bb2fa904f2",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-10-28T09:29:10.3700327Z",
+  "retryCount": 2,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "frontend-production-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E build\r\n\u003E next build\r\n\r\n\u25B2 Next.js 16.4.3 (Turbopack)\r\n- Environments: .env.local\r\n\u26A0 React 18 support is deprecated in Next.js 16 and will be removed in Next.js 17. Please upgrade to React 19. Learn more: https://nextjs.org/docs/messages/react-version\r\n\u2713 Running next.config.js took 84ms\r\n\r\n  Creating an optimized production build ...\r\n\u2713 Compiled successfully in 2.8s\r\n  Running TypeScript ...\r\n  Finished TypeScript in 52ms ...\r\n  Collecting page data using 7 workers ...\r\n  Generating static pages using 7 workers (0/24) ...\r\n  Generating static pages using 7 workers (6/24) \r\n  Generating static pages using 7 workers (12/24) \r\n  Generating static pages using 7 workers (18/24) \r\n\u2713 Generating static pages using 7 workers (24/24) in 2.6s\r\n  Finalizing page optimization ...\r\n\r\nRoute (app)\r\n\u250C \u25CB /\r\n\u251C \u25CB /_not-found\r\n\u251C \u25CB /about\r\n\u251C \u25CB /company-match\r\n\u251C \u0192 /company-match/[companyId]\r\n\u251C \u25CB /contact\r\n\u251C \u25CB /dashboard\r\n\u251C \u25CB /editor\r\n\u251C \u25CB /history\r\n\u251C \u25CB /learning/recommended\r\n\u251C \u25CB /login\r\n\u251C \u25CB /privacy\r\n\u251C \u25CB /profile\r\n\u251C \u0192 /profile/projects/[projectId]\r\n\u251C \u25CB /report\r\n\u251C \u0192 /report/[id]\r\n\u251C \u25CB /report/history\r\n\u251C \u25CB /resumes\r\n\u251C \u0192 /resumes/[resumeId]/edit\r\n\u251C \u0192 /resumes/[resumeId]/preview\r\n\u251C \u25CB /roadmap\r\n\u251C \u25CB /settings\r\n\u251C \u25CB /signup\r\n\u251C \u25CB /skills\r\n\u251C \u0192 /skills/[skillId]/learning-path\r\n\u251C \u25CB /skills/job-description\r\n\u251C \u25CB /templates\r\n\u251C \u25CB /terms\r\n\u2514 \u25CB /verify-email\r\n\r\n\r\n\u25CB  (Static)   prerendered as static content\r\n\u0192  (Dynamic)  server-rendered on demand\r\n\r\n",
+        "durationMs": 12360
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E test\r\n\u003E node --test\r\n\r\nTAP version 13\r\n# Subtest: protected AI endpoints reject requests without a token\r\nok 1 - protected AI endpoints reject requests without a token\r\n  ---\r\n  duration_ms: 132.1127\r\n  ...\r\n# Subtest: invalid and expired Firebase tokens receive 401\r\nok 2 - invalid and expired Firebase tokens receive 401\r\n  ---\r\n  duration_ms: 34.9466\r\n  ...\r\n# Subtest: verified Firebase token reaches analysis and preserves response shape\r\nok 3 - verified Firebase token reaches analysis and preserves response shape\r\n  ---\r\n  duration_ms: 65.1473\r\n  ...\r\n# Subtest: analysis rate limit returns 429 after the configured request count\r\nok 4 - analysis rate limit returns 429 after the configured request count\r\n  ---\r\n  duration_ms: 43.1908\r\n  ...\r\n# Subtest: optimized resume generation has its own rate limit\r\nok 5 - optimized resume generation has its own rate limit\r\n  ---\r\n  duration_ms: 51.5934\r\n  ...\r\n# Subtest: Firebase Admin fails closed without project credentials\r\nok 6 - Firebase Admin fails closed without project credentials\r\n  ---\r\n  duration_ms: 210.2593\r\n  ...\r\n# Subtest: invalid PDF signatures and oversized PDFs are safely rejected\r\n    # Subtest: rejects a non-PDF payload\r\n    ok 1 - rejects a non-PDF payload\r\n      ---\r\n      duration_ms: 27.0624\r\n      ...\r\n# Upload request rejected: LIMIT_FILE_SIZE\r\n    # Subtest: rejects a file above five megabytes\r\n    ok 2 - rejects a file above five megabytes\r\n      ---\r\n      duration_ms: 73.7181\r\n      ...\r\n    1..2\r\nok 7 - invalid PDF signatures and oversized PDFs are safely rejected\r\n  ---\r\n  duration_ms: 102.9721\r\n  ...\r\n# Subtest: unreadable and empty-text PDFs are rejected without exposing parser errors\r\n    # Subtest: parser failure\r\n    ok 1 - parser failure\r\n      ---\r\n      duration_ms: 25.5627\r\n      ...\r\n    # Subtest: empty extracted text\r\n    ok 2 - empty extracted text\r\n      ---\r\n      duration_ms: 23.4053\r\n      ...\r\n    1..2\r\nok 8 - unreadable and empty-text PDFs are rejected without exposing parser errors\r\n  ---\r\n  duration_ms: 50.1149\r\n  ...\r\n# Subtest: optimized resume request validation and success response shape\r\n    # Subtest: rejects missing user answers\r\n    ok 1 - rejects missing user answers\r\n      ---\r\n      duration_ms: 12.4466\r\n      ...\r\n    # Subtest: rejects an oversized field before generation\r\n    ok 2 - rejects an oversized field before generation\r\n      ---\r\n      duration_ms: 20.8191\r\n      ...\r\n    # Subtest: returns the established success envelope\r\n    ok 3 - returns the established success envelope\r\n      ---\r\n      duration_ms: 17.6172\r\n      ...\r\n    1..3\r\nok 9 - optimized resume request validation and success response shape\r\n  ---\r\n  duration_ms: 53.5467\r\n  ...\r\n# Subtest: provider failures return safe errors without exposing provider details\r\n    # Subtest: analysis provider\r\n    ok 1 - analysis provider\r\n      ---\r\n      duration_ms: 21.2596\r\n      ...\r\n    # Subtest: optimized resume provider\r\n    ok 2 - optimized resume provider\r\n      ---\r\n      duration_ms: 17.1355\r\n      ...\r\n    1..2\r\nok 10 - provider failures return safe errors without exposing provider details\r\n  ---\r\n  duration_ms: 40.1828\r\n  ...\r\n1..10\r\n# tests 19\r\n# suites 0\r\n# pass 19\r\n# fail 0\r\n# cancelled 0\r\n# skipped 0\r\n# todo 0\r\n# duration_ms 1373.6587\r\n",
+        "durationMs": 2481,
+        "testResults": {
+          "testFramework": "unknown",
+          "runnerDetectedFrom": "none",
+          "testsTotal": 0,
+          "testsPassed": 0,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": true
+        }
+      },
+      {
+        "name": "frontend-home-http-200",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n\u003C!DOCTYPE html\u003E\u003Chtml lang=\u0022en\u0022\u003E\u003Chead\u003E\u003Cmeta charSet=\u0022utf-8\u0022/\u003E\u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1\u0022/\u003E\u003Clink rel=\u0022stylesheet\u0022 href=\u0022/_next/static/chunks/app_styles_1kabvxmc_l_gh._.css\u0022 data-precedence=\u0022next_static/chunks/app_styles_1kabvxmc_l_gh._.css\u0022/\u003E\u003Clink rel=\u0022preload\u0022 as=\u0022script\u0022 fetchPriority=\u0022low\u0022 href=\u0022/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0qva5cupmdgep._.js\u0022/\u003E\u003Cscript src=\u0022/_next/static/chunks/1daa_next_dist_compiled_react-dom_cjs_react-dom-client_development_0mp0cp_t-ezj9.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/1q96_modules_next_dist_compiled_react-dom_cjs_react-dom_development_1sqry0_53krp4.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_compiled_react-dom_0grqycjrj6mju._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_compiled_react-server-dom-turbopack_164kp-67asdr9._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_compiled_next-devtools_index_090k2jmam7qwg.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_compiled_1amofcmz--cdp._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_client_1wygxxh5rwq0t._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_05y3oi5z9mc_3._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_%40swc_helpers_cjs_1r9vbqwj2323d._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/_1anvha4rlo79g._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/turbopack-_06rkbud3pyrlm._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/_219uq1sj0q91c._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_05tosecdwt7p5._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/_1f0-_0sv3lixe._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_react-icons_hi2_index_mjs_16zk83byx9hg2._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_react-icons_lib_11_gx9i3z64vl._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/16uk_%40firebase_auth_dist_esm_0lvqdw08ur4at._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_0mmdwdzmj3_x6._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Ctitle\u003EResumeMind AI\u003C/title\u003E\u003Cmeta name=\u0022description\u0022 content=\u0022AI-powered resume analyzer platform\u0022/\u003E\u003Cscript src=\u0022/_next/static/chunks/node_modules_next_dist_build_polyfills_polyfill-nomodule.js\u0022 noModule=\u0022\u0022\u003E\u003C/script\u003E\u003C/head\u003E\u003Cbody\u003E\u003Cdiv hidden=\u0022\u0022\u003E\u003C!--$--\u003E\u003C!--/$--\u003E\u003C/div\u003E\u003Cdiv data-rht-toaster=\u0022\u0022 style=\u0022position:fixed;z-index:9999;top:16px;left:16px;right:16px;bottom:16px;pointer-events:none\u0022\u003E\u003C/div\u003E\u003C!--$?--\u003E\u003Ctemplate id=\u0022B:0\u0022\u003E\u003C/template\u003E\u003Cdiv style=\u0022min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#050816;color:#ffffff;font-family:inherit;gap:16px\u0022\u003E\u003Cdiv style=\u0022width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, #3B82F6, #7C3AED);font-size:18px;font-weight:800;box-shadow:0 10px 30px rgba(59, 130, 246, 0.25)\u0022\u003ERM\u003C/div\u003E\u003Cdiv style=\u0022font-size:20px;font-weight:700;letter-spacing:-0.02em\u0022\u003EResumeMind AI\u003C/div\u003E\u003Cdiv style=\u0022font-size:14px;color:#94A3B8;font-weight:500\u0022\u003ELoading your workspace...\u003C/div\u003E\u003C/div\u003E\u003C!--/$--\u003E\u003Cscript\u003ErequestAnimationFrame(function(){$RT=performance.now()});\u003C/script\u003E\u003Cscript id=\u0022_R_\u0022\u003Eself.__next_r=\u0022coWWkuq1O5nmLOggzSMIu\u0022\u003C/script\u003E\u003Cscript src=\u0022/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0qva5cupmdgep._.js\u0022 async=\u0022\u0022\u003E\u003C/script\u003E\u003Cdiv hidden id=\u0022S:0\u0022\u003E\u003Cmain class=\u0022home\u0022\u003E\u003Cdiv class=\u0022bg-grid\u0022\u003E\u003C/div\u003E\u003Cdiv class=\u0022blur blur-one\u0022\u003E\u003C/div\u003E\u003Cdiv class=\u0022blur blur-two\u0022\u003E\u003C/div\u003E\u003Cdiv class=\u0022blur blur-three\u0022\u003E\u003C/div\u003E\u003Cheader class=\u0022navbar-wrapper\u0022 data-navbar=\u0022resumemind\u0022\u003E\u003Cnav class=\u0022navbar\u0022 aria-label=\u0022Primary navigation\u0022\u003E\u003Ca class=\u0022navbar-logo\u0022 aria-label=\u0022ResumeMind AI\u0022 href=\u0022/\u0022\u003E\u003Cspan class=\u0022logo-icon\u0022 aria-hidden=\u0022true\u0022\u003ERM\u003C/span\u003E\u003Cspan class=\u0022logo-text\u0022\u003E\u003Cstrong\u003EResumeMind\u003C/strong\u003E\u003Csmall\u003EAI Resume Intelligence\u003C/small\u003E\u003C/span\u003E\u003C/a\u003E\u003Cdiv class=\u0022navbar-links\u0022\u003E\u003Ca\n\u2026[truncated]",
+        "durationMs": 156
+      }
+    ],
+    "executions": [
+      {
+        "source": "frontend-production-build",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "C:\\Users\\akshi\\Music\\AI-platform (2)\\AI-platform\\client",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "--prefix",
+          "..\\server",
+          "test"
+        ],
+        "cwd": "C:\\Users\\akshi\\Music\\AI-platform (2)\\AI-platform\\client",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "frontend-home-http-200",
+        "resolvedExecutable": "C:\\nvm4w\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "dev",
+          "--",
+          "--hostname",
+          "127.0.0.1",
+          "--port",
+          "3000"
+        ],
+        "cwd": "C:\\Users\\akshi\\Music\\AI-platform (2)\\AI-platform\\client",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

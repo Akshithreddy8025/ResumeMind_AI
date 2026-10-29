@@ -1,21 +1,17 @@
-"use client";
-
 import {
   HiChartBar,
-  HiCheckCircle,
   HiSparkles,
   HiBriefcase,
   HiCpuChip,
   HiDocumentText,
+  HiCheckCircle,
 } from "react-icons/hi2";
 
 export default function Features() {
   return (
-    <section className="features-section">
-      <div className="features-header">
-        <span className="features-badge">
-          Platform Features
-        </span>
+    <section className="features-section" id="features">
+      <div className="section-header">
+        <span className="section-badge">Platform Features</span>
 
         <h2>
           Everything You Need To Build
@@ -30,88 +26,107 @@ export default function Features() {
       </div>
 
       <div className="features-grid">
-        <div className="feature-card feature-large">
+        {/* Row 1 — exactly two tiles */}
+        <article className="feature-card feature-card-top">
           <div className="feature-icon">
             <HiChartBar />
           </div>
 
-          <h3>ATS Resume Analysis</h3>
+          <div className="feature-content">
+            <h3>ATS Resume Analysis</h3>
+            <p>
+              Analyze formatting, readability, keywords, section hierarchy
+              and recruiter compatibility with an enterprise-grade ATS engine.
+            </p>
 
-          <p>
-            Analyze formatting, readability, keywords, section hierarchy
-            and recruiter compatibility with an enterprise-grade ATS
-            engine.
-          </p>
+            <ul>
+              <li><HiCheckCircle /> ATS Score</li>
+              <li><HiCheckCircle /> Keyword Match</li>
+              <li><HiCheckCircle /> Resume Formatting</li>
+            </ul>
+          </div>
+        </article>
 
-          <ul>
-            <li>
-              <HiCheckCircle />
-              ATS Score
-            </li>
-
-            <li>
-              <HiCheckCircle />
-              Keyword Match
-            </li>
-
-            <li>
-              <HiCheckCircle />
-              Resume Formatting
-            </li>
-          </ul>
-        </div>
-
-        <div className="feature-card">
+        <article className="feature-card feature-card-top">
           <div className="feature-icon">
             <HiSparkles />
           </div>
 
-          <h3>AI Resume Writer</h3>
+          <div className="feature-content">
+            <h3>AI Resume Writer</h3>
+            <p>
+              Generate professional summaries, achievements and project
+              descriptions using AI.
+            </p>
 
-          <p>
-            Generate professional summaries, achievements and project
-            descriptions using AI.
-          </p>
-        </div>
+            <ul>
+              <li><HiCheckCircle /> Tailored Content</li>
+              <li><HiCheckCircle /> Role-Specific Suggestions</li>
+              <li><HiCheckCircle /> Professional Tone</li>
+            </ul>
+          </div>
+        </article>
 
-        <div className="feature-card">
+        {/* Row 2 — exactly three tiles */}
+        <article className="feature-card feature-card-bottom">
           <div className="feature-icon">
             <HiBriefcase />
           </div>
 
-          <h3>Company Match</h3>
+          <div className="feature-content">
+            <h3>Company Match</h3>
+            <p>
+              Compare your resume with job descriptions from Google,
+              Microsoft, Amazon and more.
+            </p>
 
-          <p>
-            Compare your resume with job descriptions from Google,
-            Microsoft, Amazon and more.
-          </p>
-        </div>
+            <ul>
+              <li><HiCheckCircle /> Job Compatibility</li>
+              <li><HiCheckCircle /> Missing Skills</li>
+              <li><HiCheckCircle /> Company Insights</li>
+            </ul>
+          </div>
+        </article>
 
-        <div className="feature-card">
+        <article className="feature-card feature-card-bottom">
           <div className="feature-icon">
             <HiCpuChip />
           </div>
 
-          <h3>Skill Gap Analysis</h3>
+          <div className="feature-content">
+            <h3>Skill Gap Analysis</h3>
+            <p>
+              Discover missing technologies, certifications and tools needed
+              for your dream role.
+            </p>
 
-          <p>
-            Discover missing technologies, certifications and tools needed
-            for your dream role.
-          </p>
-        </div>
+            <ul>
+              <li><HiCheckCircle /> Missing Skills</li>
+              <li><HiCheckCircle /> Learning Recommendations</li>
+              <li><HiCheckCircle /> Career Growth Insights</li>
+            </ul>
+          </div>
+        </article>
 
-        <div className="feature-card feature-wide">
+        <article className="feature-card feature-card-bottom">
           <div className="feature-icon">
             <HiDocumentText />
           </div>
 
-          <h3>Resume Builder</h3>
+          <div className="feature-content">
+            <h3>Resume Builder</h3>
+            <p>
+              Create beautiful ATS-friendly resumes using professionally
+              designed templates and AI-powered content suggestions.
+            </p>
 
-          <p>
-            Create beautiful ATS-friendly resumes using professionally
-            designed templates and AI-powered content suggestions.
-          </p>
-        </div>
+            <ul>
+              <li><HiCheckCircle /> Professional Templates</li>
+              <li><HiCheckCircle /> AI Suggestions</li>
+              <li><HiCheckCircle /> Instant Download</li>
+            </ul>
+          </div>
+        </article>
       </div>
     </section>
   );

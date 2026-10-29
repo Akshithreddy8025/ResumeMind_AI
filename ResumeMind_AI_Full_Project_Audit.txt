@@ -1,0 +1,428 @@
+RESUMEMIND AI - FULL PROJECT AUDIT
+=================================
+
+Audit date: 2026-10-28
+Workspace: AI-platform
+Audit basis: Current source, manifests, environment examples, build output,
+             backend tests, dependency audits, and Git worktree
+Release decision: READY FOR STAGING (controlled verification only; not production)
+
+
+1. EXECUTIVE SUMMARY
+--------------------
+
+The current workspace contains a Next.js App Router frontend and an Express
+backend. The previously added routes, Firebase Admin authentication, protected
+AI endpoints, request limits, PDF checks, frontend API token forwarding, and
+backend regression tests are present in the current source.
+
+The production frontend build passes, the backend test suite passes (19 tests),
+and both frontend and backend dependency audits now report zero
+vulnerabilities. The frontend's Firebase Firestore dependency tree is pinned
+to patched @grpc/grpc-js 1.14.6 using a scoped npm override; Firebase remains
+on its existing version line. The backend tests and frontend build also pass
+under the installed Node.js v25.2.1 runtime, satisfying the server's declared
+Node.js >=22 engine requirement.
+
+The project is ready for controlled staging verification, not production.
+No actual browser session, live Firebase/Gemini request, Vercel deployment,
+or Render deployment was performed. Privacy and Terms pages remain drafts;
+staging environment setup and the manual smoke tests in Section 12 remain
+outstanding.
+
+
+2. SCOPE AND PRESERVATION
+-------------------------
+
+Reviewed current frontend and backend manifests/lockfiles, route files,
+authentication and API code, local storage behavior, settings/profile/dashboard
+flows, environment examples, README, ignore rules, and deployment assumptions.
+Generated output and node_modules were excluded from source conclusions.
+
+No .env values, credentials, API key values, tokens, private keys, or personal
+resume data are reproduced in this report. Existing dirty and untracked
+worktree content was preserved. No deployment, forced upgrade, or destructive
+cleanup was performed. After changing the scoped dependency override, a
+standard `npm install --ignore-scripts` updated the client lockfile and local
+dependency tree; no install scripts were run.
+
+This report replaces an earlier static audit whose statements about empty
+routes, unprotected AI endpoints, and absent tests no longer matched the
+current worktree.
+
+
+3. TECHNOLOGY AND DEPENDENCY VERSIONS
+-------------------------------------
+
+Frontend:
+- Next.js 16.4.3 resolved by client/package-lock.json.
+- React and React DOM 18.3.1.
+- Firebase JS SDK 12.12.1.
+- Axios 1.21.0.
+- Gemini client SDK @google/generative-ai 0.24.1.
+- JavaScript / JSX and custom CSS.
+
+Backend:
+- Node.js / CommonJS and Express 5.2.1.
+- firebase-admin 14.5.0.
+- Multer 2.5.0 resolved by the server lockfile.
+- pdf-parse 1.1.4 resolved by the server lockfile.
+- @google/generative-ai 0.24.1.
+- The server manifest requires Node.js >=22.
+
+The frontend build emitted a warning that React 18 support is deprecated in
+Next.js 16 and will be removed in Next.js 17. The current build nevertheless
+completed successfully.
+
+The compatible frontend audit fix changed resolved lockfile versions without
+changing client/package.json. It updated 53 resolved package versions,
+including Next.js 16.2.6 to 16.4.3 and Axios 1.16.0 to 1.21.0. No forced
+major-version changes were applied.
+
+
+4. DISCOVERED APP ROUTES
+------------------------
+
+The successful production build generated these application routes:
+
+  /
+  /about
+  /company-match
+  /company-match/[companyId]
+  /contact
+  /dashboard
+  /editor
+  /history
+  /learning/recommended
+  /login
+  /privacy
+  /profile
+  /profile/projects/[projectId]
+  /report
+  /report/[id]
+  /report/history
+  /resumes
+  /resumes/[resumeId]/edit
+  /resumes/[resumeId]/preview
+  /roadmap
+  /settings
+  /signup
+  /skills
+  /skills/[skillId]/learning-path
+  /skills/job-description
+  /templates
+  /terms
+  /verify-email
+
+The build also generated Next.js internal routes /_not-found. Build output
+confirms route compilation, not a complete browser-level verification of each
+workflow.
+
+
+5. AUTHENTICATION AND API SECURITY
+----------------------------------
+
+Confirmed in source:
+- Firebase client authentication initializes in the frontend.
+- AuthGuard and PublicRoute wait for Firebase auth state rather than treating
+  localStorage session values as proof of identity.
+- The frontend API helper obtains a Firebase ID token from the current user
+  and sends it to the backend for protected calls.
+- The active Express app mounts Firebase authentication middleware before
+  POST /api/analyze and POST /api/resume/generate-optimized.
+- The middleware verifies Firebase ID tokens through Firebase Admin with
+  revocation checking and places the verified UID on the request context.
+- Missing, malformed, invalid, and expired tokens receive 401 responses.
+  Firebase Admin being unconfigured fails closed with 503.
+- GET / and GET /api/health are public.
+- Backend tests cover missing and invalid tokens, valid-token access, and
+  fail-closed Firebase Admin configuration.
+
+The browser route guard is a user-experience control, not the backend security
+boundary. API authorization is enforced server-side.
+
+Rate limiting:
+- Default analysis limit: 10 requests per Firebase UID per 60 seconds.
+- Default optimized-resume limit: 5 requests per Firebase UID per 60 seconds.
+- Limits are configurable through AI_RATE_LIMIT_WINDOW_MS,
+  AI_ANALYZE_RATE_LIMIT_MAX, and AI_RESUME_RATE_LIMIT_MAX.
+- The implementation stores counters in process memory. Limits are per
+  backend process and do not provide a shared global counter across multiple
+  service instances. Use a shared limiter store if cross-instance enforcement
+  is required.
+
+Request and upload safeguards confirmed:
+- Analysis accepts one multipart PDF, maximum 5 MB, with PDF MIME/extension
+  checks and a PDF signature check before parsing.
+- The extracted resume text must be nonempty and is capped before Gemini use.
+- Company, role, and job description are bounded; the job description limit is
+  20,000 characters.
+- Optimized-resume requests require JSON and an object-valued userAnswers.
+  JSON bodies are limited to 256 KB; userAnswers is limited to 50 KB and
+  nested values are bounded.
+- Invalid PDF, parser failure, empty text, oversized input, and provider
+  failures return safe client-facing errors.
+- Server AI error handlers do not return provider stack traces or full model
+  responses. Active endpoint logs do not intentionally log resume contents,
+  job descriptions, authentication tokens, or complete AI responses.
+
+CORS allows configured exact origins from CLIENT_ORIGINS or the source defaults.
+Setting CLIENT_ORIGINS replaces the defaults. CORS is a browser-origin policy;
+it does not replace authentication.
+
+
+6. DATA HANDLING AND PRIVACY
+----------------------------
+
+Observed application data flows:
+- Resume analysis uploads the selected PDF to the backend. The backend
+  buffers it in memory, parses text, and sends extracted resume text plus
+  supplied company, role, and job-description context to Gemini.
+- Optimized-resume generation sends the submitted resume, analysis data, and
+  user-entered answers to Gemini.
+- The active backend application does not persist uploaded PDFs or analysis
+  results to a server-side user database.
+- Resume records, reports, analysis history, editor selections, settings, and
+  cached profile information use browser localStorage. Such data is
+  browser/device-specific and is accessible to scripts running on that origin.
+- Signing out clears cached profile/session data and latest-analysis pointers,
+  while preserving saved resumes and report history in that browser.
+- Reset Workspace removes the workspace records and settings; it does not
+  delete the Firebase account or cached account identity metadata.
+- Account deletion calls Firebase account deletion and then attempts local
+  workspace cleanup. If browser cleanup fails, the UI reports that local data
+  may remain and instructs the user to clear browser data manually.
+
+The source does not establish Gemini, Vercel, or Render retention/logging
+practices. No provider retention promise or legal guarantee is made here.
+Privacy and Terms pages identify themselves as drafts; owner/legal review and
+approval are required before public launch.
+
+
+7. DASHBOARD, PROFILE, REPORTS, AND USER DATA
+--------------------------------------------
+
+The dashboard and profile read locally saved reports, resumes, and analysis
+results. The profile's counts and best ATS score are derived from available
+records. The dashboard now displays an ATS value only when a saved ATS score
+exists; it no longer averages unrelated scores into the ATS column. A resume
+score is shown only when the stored result contains an explicit resume/overall
+score. Company-match values and roadmap items are shown only when present in
+the saved analysis.
+
+The dashboard no longer labels recommendations with made-up high/medium
+impact or skill-gap claims when the source recommendation has no such metadata.
+The profile menu no longer presents a fixed 88% completion figure.
+
+The ProfileMenu sign-in button routes to /login when no user is available.
+Fallback avatar construction no longer sends an email address as a third-party
+image URL parameter. Provider-supplied profile image URLs may still be loaded.
+
+Reset Workspace includes the legacy analysis-report key as well as current
+workspace keys. Malformed browser JSON is guarded in the reviewed dashboard,
+profile, and settings code.
+
+An unreferenced Analytics.jsx component still contains static demo metrics and
+recommendations. No current source import or JSX use was found for this
+component, so it was not treated as an active route feature. Recheck before
+connecting it to a page.
+
+
+8. DEPLOYMENT AND ENVIRONMENT CONFIGURATION
+-------------------------------------------
+
+Frontend:
+- The only frontend environment variable referenced by the shared API helper
+  is NEXT_PUBLIC_API_URL, set to the backend base URL.
+- The browser Firebase configuration is currently compiled into client code;
+  it is public client configuration, not a Firebase Admin credential.
+- Restrict the browser API key in Firebase/Google Cloud settings and keep
+  browser configuration and Firebase Admin project IDs consistent.
+
+Backend:
+- Required: GEMINI_API_KEY and FIREBASE_PROJECT_ID.
+- Configure one Firebase Admin credential source:
+  FIREBASE_SERVICE_ACCOUNT_JSON, GOOGLE_APPLICATION_CREDENTIALS pointing to a
+  mounted credential file, or platform Application Default Credentials where
+  supported.
+- Optional: PORT, CLIENT_ORIGINS, AI_RATE_LIMIT_WINDOW_MS,
+  AI_ANALYZE_RATE_LIMIT_MAX, and AI_RESUME_RATE_LIMIT_MAX.
+- Placeholder-only examples are present in client/.env.example and
+  server/.env.example.
+- The root ignore rules cover .env files, common service-account JSON file
+  names, and preserve .env.example files from being ignored.
+
+Deployment guidance documented in README.md:
+- Vercel project root: client. Build with npm run build and set
+  NEXT_PUBLIC_API_URL to the deployed backend base URL.
+- Render service root: server. Use Node.js 22 or newer; install from the
+  lockfile, start with npm start, and configure backend secrets/environment
+  variables in the platform rather than source control.
+- Configure Firebase providers and authorized domains in Firebase Console.
+- Set CLIENT_ORIGINS to exact frontend origins and verify a non-sensitive
+  authenticated smoke test after staging setup.
+
+No live Vercel, Render, Firebase Console, or Gemini configuration was checked.
+No deployment was made.
+
+
+9. DEPENDENCY AUDIT AND REMEDIATION
+-----------------------------------
+
+Initial client npm audit JSON reported four affected package entries, all
+propagating HIGH severity in npm's package summary. The underlying advisory
+scanner identified two distinct gRPC advisories:
+
+- CVE-2026-101916 / GHSA-m9gg-hp2v-232j, HIGH. Affected ranges are below
+  1.13.6 and >=1.14.0,<1.14.5. Upstream patched releases include 1.13.6
+  and 1.14.5.
+- CVE-2026-101915 / GHSA-f596-whhp-79r4, LOW. Affected ranges are below
+  1.13.6 and >=1.14.0,<1.14.6. The upstream release notes identify 1.13.7
+  and 1.14.6 as patched releases.
+
+The prior resolved chain was firebase 12.12.1 -> @firebase/firestore 4.14.0
+and @firebase/firestore-compat 0.4.8 -> @grpc/grpc-js 1.9.16. Firestore
+declares @grpc/grpc-js as ~1.9.0. npm's suggested forced fix would downgrade
+Firebase to 9.14.0, which was not used.
+
+Remediation: client/package.json now applies a scoped npm override for
+@grpc/grpc-js under @firebase/firestore at 1.14.6; client/package-lock.json
+resolves that package to 1.14.6. Firebase 12.12.1, Firestore 4.14.0,
+Next.js 16.4.3, and React/React DOM 18.3.1 remain unchanged. The override
+crosses Firestore's narrow declared ~1.9.0 range; the selected gRPC version
+is a patched 1.x release and was validated with the build and tests below.
+Review the override again when Firebase updates its Firestore dependency.
+
+Official package metadata confirms that current Firebase 13.1.0 depends on
+Firestore 4.19.0, which still declares @grpc/grpc-js ~1.9.0; a Firebase
+upgrade alone would not resolve this advisory chain. The app source imports
+Firebase app/auth, not Firestore. The @grpc/grpc-js identifier was not found
+in emitted Next.js static browser chunks, and the server's dependency tree
+does not contain @grpc/grpc-js. This narrows observed application exposure,
+but does not replace dependency patching.
+
+Final client and server npm audits report 0 vulnerabilities. The final
+GitHub advisory scan found no known CVEs for the selected Firebase/Firestore/
+gRPC coordinates.
+
+
+10. VALIDATION RESULTS
+----------------------
+
+Executed from the correct package directories:
+
+- client: npm run build
+  PASS under Node.js v25.2.1. Next.js 16.4.3 generated the route table in
+  Section 4. React 18 deprecation warning noted above.
+- client: npm audit --audit-level=low
+  PASS. 0 vulnerabilities.
+- client: npm audit --json
+  PASS. metadata counts: 0 info, low, moderate, high, or critical findings.
+- server: npm test
+  PASS under Node.js v25.2.1. 19 tests passed, 0 failed. Also passed under
+  the active Node.js v20.20.2 runtime; v20 is below the declared engine.
+- server: npm audit --audit-level=low
+  PASS. 0 vulnerabilities.
+- git diff --check
+  PASS. Git printed line-ending conversion warnings for existing working
+  files; no whitespace errors were reported.
+- Installed runtime inventory:
+  Node.js v25.2.1 and v20.20.2 are available through nvm-windows; Node v20
+  is active by default. Node v25 satisfies the server's >=22 engine range.
+  The Node v25 executable was invoked directly / added only to the child
+  process PATH; the system-wide active Node selection was not changed.
+- Dependency verification:
+  firebase 12.12.1; @firebase/firestore 4.14.0;
+  @firebase/firestore-compat 0.4.8; @grpc/grpc-js 1.14.6;
+  Next.js 16.4.3; React/React DOM 18.3.1.
+- Advisory assessment:
+  Initial scan found CVE-2026-101915 and CVE-2026-101916. The final scan
+  returned no known vulnerabilities.
+
+Not performed:
+- No real browser end-to-end or visual viewport/accessibility session.
+- No authenticated live Firebase or Gemini request.
+- No Vercel/Render staging deployment or live service configuration check.
+
+
+11. REMAINING RISKS AND PRIORITIES
+----------------------------------
+
+HIGH - Configure and verify Firebase Admin credentials, Firebase project
+       consistency, authorized domains, enabled sign-in providers, Gemini
+       credentials, and exact CORS origins in the staging environments.
+
+HIGH - Obtain owner/legal review and approval for draft Privacy and Terms
+       notices; review Gemini and hosting provider data-processing/retention
+       terms before making external claims.
+
+MEDIUM - If deploying multiple backend processes, move rate-limit state to a
+         shared store if a global quota is required.
+
+MEDIUM - Complete the browser and staging checks in Section 12, including
+         malformed localStorage records, missing IDs, keyboard/focus
+         behavior, responsive viewports, and API error states.
+
+MEDIUM - Review the unreferenced Analytics.jsx demo component before reuse and
+         replace its static values with real analysis data or an honest empty
+         state.
+
+LOW - Plan a React 19 compatibility update before upgrading to Next.js 17.
+
+
+12. MANUAL STAGING SMOKE-TEST CHECKLIST
+---------------------------------------
+
+Use a staging Firebase project/account and synthetic resume content only. A
+successful AI request may consume Gemini quota. Do not upload personal resumes.
+
+1. Configure Vercel with client as the project root and NEXT_PUBLIC_API_URL
+   pointing to the staging backend. Configure Render with server as the root,
+   Node.js 22 or newer, and the backend variables in server/.env.example.
+2. In Firebase Console, confirm browser and Admin credentials refer to the
+   same project, enable the intended providers, add the staging frontend
+   hostname to Authorized domains, and verify exact CLIENT_ORIGINS.
+3. Sign up a staging test account, complete email verification, sign out, log
+   in again, and confirm invalid credentials produce a safe error.
+4. With a synthetic test resume PDF and non-sensitive job description, run
+   authenticated resume analysis. Confirm a result is shown and saved to the
+   expected browser report/history views. Confirm missing/invalid auth is
+   rejected; test invalid file type and oversized upload handling.
+5. Generate an optimized resume using synthetic answers. Confirm the request
+   succeeds, the output shape renders, and no provider detail is exposed on an
+   induced provider failure.
+6. Save a resume, reload the workspace, edit it, preview it, and verify save
+   changes remain visible in the expected local browser workspace.
+7. Open the generated report from its list/history/detail destinations. Check
+   missing or deleted report IDs and confirm they show a safe unavailable
+   state rather than crashing.
+8. Sign out. Confirm protected API calls require authentication and that saved
+   resumes/reports remain in browser storage as documented.
+9. Sign in again, use Reset Workspace, confirm local workspace records and
+   settings clear, and confirm the Firebase account still exists.
+10. Repeat key flows using keyboard-only navigation and desktop/mobile
+    viewports; verify focus visibility, labels, loading/error/empty states,
+    and no broken internal links.
+
+Record browser, staging URLs, test account identifiers (not passwords),
+outcomes, and any failures in the team's release evidence. Do not put
+credentials or personal resume data in that record.
+
+
+13. RELEASE DECISION
+--------------------
+
+READY FOR STAGING (controlled verification only). NOT READY FOR PRODUCTION.
+
+Evidence: frontend build and both package audits pass; the backend has 19
+passing tests; build and tests were verified under Node.js v25.2.1, which
+satisfies the declared Node.js >=22 requirement; and the two reported
+transitive advisories are patched by the scoped @grpc/grpc-js override.
+
+Staging still requires the manual environment setup and smoke checks in
+Section 12. Live Firebase, Gemini, Vercel, Render, browser, privacy/legal, and
+data-retention behavior remain unverified. Local build and unit-test success
+does not establish production readiness.
+
+
+END OF REPORT

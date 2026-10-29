@@ -12,7 +12,7 @@ import Footer from "../components/Footer";
 
 export default function Home() {
   return (
-    <main className="home-page">
+    <main className="home">
       <div className="bg-grid"></div>
 
       <div className="blur blur-one"></div>

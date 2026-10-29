@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
-import OptimizedResumePreview from './OptimizedResumePreview'
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
+import { accountStorage as localStorage } from '../lib/accountStorage.js'
+import { useEffect, useState } from 'react'
+import OptimizedResumePreview from './OptimizedResumePreview'
+import { API_BASE_URL, getFirebaseAuthorizationHeader } from '../lib/api'
+import { auth } from '../lib/firebase'
+import { normalizeWorkflowPreferences } from '../lib/workflowPreferences.mjs'
 
 const ResumeBuilderWizard = ({
   analysis,
@@ -16,6 +18,8 @@ const ResumeBuilderWizard = ({
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [optimizedResume, setOptimizedResume] = useState(null)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [saveMessage, setSaveMessage] = useState('')
 
   const [formData, setFormData] = useState({
     selectedSkills: [],
@@ -55,11 +59,24 @@ const ResumeBuilderWizard = ({
     template: 'ATS Classic'
   })
 
-  const missingSkills = analysis?.missingSkills || []
+  useEffect(() => {
+    try {
+      const selected = JSON.parse(localStorage.getItem('resumemind_selected_template') || 'null')
+      const templateName = selected?.builderName || selected?.name
+      if (typeof templateName === 'string' && templateName.trim()) {
+        setFormData((previous) => ({ ...previous, template: templateName }))
+      }
+    } catch (error) {
+      console.error('Unable to load the selected resume template:', error)
+    }
+  }, [])
+
+  const missingSkills = Array.isArray(analysis?.missingSkills) ? analysis.missingSkills : []
 
   const steps = [
     'Skills',
     'Projects',
+    'Experience',
     'Achievements',
     'Education',
     'Template'
@@ -72,9 +89,18 @@ const ResumeBuilderWizard = ({
   }
 
   const saveCreatedResume = (resumeData) => {
-    const oldResumes = JSON.parse(
-      localStorage.getItem('resumemind_created_resumes') || '[]'
-    )
+    const storedResumes = localStorage.getItem('resumemind_created_resumes')
+    let oldResumes = []
+    if (storedResumes) {
+      try {
+        oldResumes = JSON.parse(storedResumes)
+      } catch {
+        throw new Error('Saved resume data could not be read. The generated resume was not saved.')
+      }
+      if (!Array.isArray(oldResumes) || oldResumes.some((item) => !item || typeof item !== 'object')) {
+        throw new Error('Saved resume data is invalid. The generated resume was not saved.')
+      }
+    }
 
     const resumeTitle =
       resumeData?.name ||
@@ -84,16 +110,16 @@ const ResumeBuilderWizard = ({
     const newResume = {
       id: `resume_${Date.now()}`,
       title: resumeTitle,
-      targetRole: targetRole || 'Target Role',
-      targetCompany: targetCompany || 'Target Company',
+      targetRole: targetRole || '',
+      targetCompany: targetCompany || '',
       template: getSelectedTemplateName(),
       createdAt: new Date().toISOString(),
       data: resumeData,
       analysisSummary: {
-        atsScore: analysis?.atsScore || 0,
-        companyMatch: analysis?.companyMatch || 0,
-        projectStrength: analysis?.projectStrength || 0,
-        hiringProbability: analysis?.hiringProbability || 'Low'
+        atsScore: analysis?.atsScore ?? null,
+        companyMatch: analysis?.companyMatch ?? null,
+        projectStrength: analysis?.projectStrength ?? null,
+        hiringProbability: analysis?.hiringProbability ?? null
       }
     }
 
@@ -107,6 +133,7 @@ const ResumeBuilderWizard = ({
       JSON.stringify(updatedResumes)
     )
 
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     return newResume
   }
 
@@ -130,6 +157,32 @@ const ResumeBuilderWizard = ({
     setFormData((prev) => ({
       ...prev,
       projects: updatedProjects
+    }))
+  }
+
+  const updateExperience = (index, field, value) => {
+    setFormData((previous) => ({
+      ...previous,
+      experience: previous.experience.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item
+      )
+    }))
+  }
+
+  const addExperience = () => {
+    setFormData((previous) => ({
+      ...previous,
+      experience: [
+        ...previous.experience,
+        {
+          company: '',
+          role: '',
+          duration: '',
+          responsibilities: '',
+          achievements: '',
+          techUsed: ''
+        }
+      ]
     }))
   }
 
@@ -164,7 +217,29 @@ const ResumeBuilderWizard = ({
   }
 
   const generateResume = async () => {
+    const sourceResumeText = typeof oldResumeText === 'string' ? oldResumeText : ''
+    const hasConfirmedContent = formData.selectedSkills.length > 0 ||
+      formData.projects.some((project) => Object.values(project).some((value) => String(value || '').trim())) ||
+      Boolean(formData.achievements.trim()) ||
+      Boolean(formData.certifications.trim()) ||
+      Object.values(formData.education).some((value) => String(value || '').trim()) ||
+      formData.experience.some((item) => Object.values(item).some((value) => String(value || '').trim()))
+
+    if (!sourceResumeText.trim() && !hasConfirmedContent) {
+      setErrorMessage('Add at least one confirmed skill, project, achievement, education detail, experience item, or certification before generating a resume.')
+      setStep(1)
+      return
+    }
+
+    const ownerUid = auth.currentUser?.uid
+    if (!ownerUid) {
+      setErrorMessage('Your session has expired. Please sign in again before generating a resume.')
+      return
+    }
+
     try {
+      setErrorMessage('')
+      setSaveMessage('')
       setLoading(true)
 
       const userAnswers = {
@@ -174,6 +249,17 @@ const ResumeBuilderWizard = ({
           techStack: project.techStack
             .split(',')
             .map((item) => item.trim())
+            .filter(Boolean)
+        })),
+        experience: formData.experience.map((item) => ({
+          ...item,
+          bullets: [item.responsibilities, item.achievements]
+            .flatMap((value) => value.split('\n'))
+            .map((value) => value.trim())
+            .filter(Boolean),
+          techUsed: item.techUsed
+            .split(',')
+            .map((value) => value.trim())
             .filter(Boolean)
         })),
         achievements: formData.achievements
@@ -193,23 +279,41 @@ const ResumeBuilderWizard = ({
         }
       }
 
+      let resumeTone = normalizeWorkflowPreferences(null).resumeTone
+      try {
+        resumeTone = normalizeWorkflowPreferences(
+          JSON.parse(localStorage.getItem('resumemind_settings') || '{}')
+        ).resumeTone
+      } catch {
+        resumeTone = normalizeWorkflowPreferences(null).resumeTone
+      }
+      if (auth.currentUser?.uid !== ownerUid) {
+        throw new Error('Your account changed during resume generation. Please try again.')
+      }
+
       const response = await fetch(
         `${API_BASE_URL}/api/resume/generate-optimized`,
         {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            ...await getFirebaseAuthorizationHeader()
           },
           body: JSON.stringify({
-            oldResumeText,
+            oldResumeText: sourceResumeText,
             analysis,
             userAnswers,
             targetRole,
             targetCompany,
-            jobDescription
+            jobDescription,
+            resumeTone
           })
         }
       )
+
+      if (auth.currentUser?.uid !== ownerUid) {
+        throw new Error('Your account changed during resume generation. The result was not saved.')
+      }
 
       const result = await response.json()
 
@@ -217,28 +321,49 @@ const ResumeBuilderWizard = ({
         throw new Error(result.message || 'Failed to generate optimized resume')
       }
 
-      const savedResume = saveCreatedResume(result.data)
+      if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
+        throw new Error('The resume service returned an invalid response. Please try again later.')
+      }
 
-      setOptimizedResume({
-        ...result.data,
-        savedResumeId: savedResume.id
-      })
+      setOptimizedResume(result.data)
+      try {
+        const savedResume = saveCreatedResume(result.data)
+        setOptimizedResume({ ...result.data, savedResumeId: savedResume.id })
+        setSaveMessage('Generated resume saved in this browser workspace.')
+      } catch (saveError) {
+        console.error('Unable to save generated resume:', saveError)
+        setSaveMessage('The resume was generated but could not be saved in this browser. You can still preview or download it, or retry saving.')
+      }
 
-      setStep(6)
+      setStep(7)
     } catch (error) {
       console.error('Generate optimized resume error:', error)
-      alert(error.message || 'Failed to generate optimized resume')
+      setErrorMessage(error.message || 'Failed to generate optimized resume. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
-  if (optimizedResume && step === 6) {
+  const retrySaveResume = () => {
+    if (!optimizedResume) return
+    try {
+      const savedResume = saveCreatedResume(optimizedResume)
+      setOptimizedResume({ ...optimizedResume, savedResumeId: savedResume.id })
+      setSaveMessage('Generated resume saved in this browser workspace.')
+    } catch (error) {
+      console.error('Unable to save generated resume:', error)
+      setSaveMessage(error.message || 'Unable to save the generated resume. Check browser storage and try again.')
+    }
+  }
+
+  if (optimizedResume && step === 7) {
     return (
       <OptimizedResumePreview
         resume={optimizedResume}
         selectedTemplate={getSelectedTemplateName()}
-        onBack={() => setStep(5)}
+        onBack={() => setStep(6)}
+        onSave={retrySaveResume}
+        saveMessage={saveMessage}
       />
     )
   }
@@ -260,7 +385,9 @@ const ResumeBuilderWizard = ({
         </p>
       </div>
 
-      <div className="builder-progress">
+      {errorMessage ? <p className="resume-builder-error" role="alert">{errorMessage}</p> : null}
+
+      <div className="builder-progress" aria-label="Resume creation progress">
         {steps.map((label, index) => {
           const stepNumber = index + 1
 
@@ -270,6 +397,7 @@ const ResumeBuilderWizard = ({
               className={`builder-step ${
                 step === stepNumber ? 'active' : ''
               } ${step > stepNumber ? 'completed' : ''}`}
+              aria-current={step === stepNumber ? 'step' : undefined}
             >
               <span className="builder-step-number">
                 {stepNumber}
@@ -304,6 +432,7 @@ const ResumeBuilderWizard = ({
                   <button
                     key={skill}
                     type="button"
+                    aria-pressed={formData.selectedSkills.includes(skill)}
                     onClick={() => toggleSkill(skill)}
                     className={`builder-chip ${
                       formData.selectedSkills.includes(skill)
@@ -346,8 +475,9 @@ const ResumeBuilderWizard = ({
 
                   <div className="builder-form-grid">
                     <div className="builder-field">
-                      <label>Project Name</label>
+                      <label htmlFor={`builder-project-${index}-name`}>Project Name</label>
                       <input
+                        id={`builder-project-${index}-name`}
                         placeholder="ResumeMind AI"
                         value={project.name}
                         onChange={(e) =>
@@ -357,8 +487,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Tech Stack</label>
+                      <label htmlFor={`builder-project-${index}-tech`}>Tech Stack</label>
                       <input
+                        id={`builder-project-${index}-tech`}
                         placeholder="React, Node.js, MongoDB, Gemini API"
                         value={project.techStack}
                         onChange={(e) =>
@@ -368,8 +499,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Problem Solved</label>
+                      <label htmlFor={`builder-project-${index}-problem`}>Problem Solved</label>
                       <input
+                        id={`builder-project-${index}-problem`}
                         placeholder="Helps students improve resumes for ATS"
                         value={project.problemSolved}
                         onChange={(e) =>
@@ -379,8 +511,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Your Role</label>
+                      <label htmlFor={`builder-project-${index}-role`}>Your Role</label>
                       <input
+                        id={`builder-project-${index}-role`}
                         placeholder="Full Stack Developer"
                         value={project.userRole}
                         onChange={(e) =>
@@ -390,8 +523,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field full">
-                      <label>Key Features</label>
+                      <label htmlFor={`builder-project-${index}-features`}>Key Features</label>
                       <textarea
+                        id={`builder-project-${index}-features`}
                         placeholder="ATS score, skill gap detection, AI suggestions, resume builder..."
                         value={project.features}
                         onChange={(e) =>
@@ -401,8 +535,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Dataset / API Used</label>
+                      <label htmlFor={`builder-project-${index}-api`}>Dataset / API Used</label>
                       <input
+                        id={`builder-project-${index}-api`}
                         placeholder="Gemini API, resume parser, PDF parser"
                         value={project.datasetOrApi}
                         onChange={(e) =>
@@ -412,8 +547,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Impact / Result</label>
+                      <label htmlFor={`builder-project-${index}-impact`}>Impact / Result</label>
                       <input
+                        id={`builder-project-${index}-impact`}
                         placeholder="Improved resume score by 40%"
                         value={project.impact}
                         onChange={(e) =>
@@ -423,8 +559,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>GitHub Link</label>
+                      <label htmlFor={`builder-project-${index}-github`}>GitHub Link</label>
                       <input
+                        id={`builder-project-${index}-github`}
                         placeholder="https://github.com/..."
                         value={project.githubLink}
                         onChange={(e) =>
@@ -434,8 +571,9 @@ const ResumeBuilderWizard = ({
                     </div>
 
                     <div className="builder-field">
-                      <label>Deployment Link</label>
+                      <label htmlFor={`builder-project-${index}-deployment`}>Deployment Link</label>
                       <input
+                        id={`builder-project-${index}-deployment`}
                         placeholder="https://..."
                         value={project.deploymentLink}
                         onChange={(e) =>
@@ -461,6 +599,75 @@ const ResumeBuilderWizard = ({
 
         {step === 3 && (
           <div>
+            <h3>Add Experience</h3>
+            <p>Add work or internship details you can verify. Leave fields blank when they do not apply.</p>
+            <div className="builder-project-list">
+              {formData.experience.map((item, index) => (
+                <div key={index} className="builder-project-card">
+                  <h4>Experience {index + 1}</h4>
+                  <div className="builder-form-grid">
+                    <div className="builder-field">
+                      <label htmlFor={`builder-experience-${index}-company`}>Company</label>
+                      <input
+                        id={`builder-experience-${index}-company`}
+                        value={item.company}
+                        onChange={(event) => updateExperience(index, 'company', event.target.value)}
+                      />
+                    </div>
+                    <div className="builder-field">
+                      <label htmlFor={`builder-experience-${index}-role`}>Role</label>
+                      <input
+                        id={`builder-experience-${index}-role`}
+                        value={item.role}
+                        onChange={(event) => updateExperience(index, 'role', event.target.value)}
+                      />
+                    </div>
+                    <div className="builder-field">
+                      <label htmlFor={`builder-experience-${index}-duration`}>Duration</label>
+                      <input
+                        id={`builder-experience-${index}-duration`}
+                        value={item.duration}
+                        onChange={(event) => updateExperience(index, 'duration', event.target.value)}
+                      />
+                    </div>
+                    <div className="builder-field">
+                      <label htmlFor={`builder-experience-${index}-tech`}>Technologies used</label>
+                      <input
+                        id={`builder-experience-${index}-tech`}
+                        value={item.techUsed}
+                        onChange={(event) => updateExperience(index, 'techUsed', event.target.value)}
+                      />
+                    </div>
+                    <div className="builder-field full">
+                      <label htmlFor={`builder-experience-${index}-responsibilities`}>Responsibilities</label>
+                      <textarea
+                        id={`builder-experience-${index}-responsibilities`}
+                        rows="3"
+                        value={item.responsibilities}
+                        onChange={(event) => updateExperience(index, 'responsibilities', event.target.value)}
+                      />
+                    </div>
+                    <div className="builder-field full">
+                      <label htmlFor={`builder-experience-${index}-achievements`}>Achievements</label>
+                      <textarea
+                        id={`builder-experience-${index}-achievements`}
+                        rows="3"
+                        value={item.achievements}
+                        onChange={(event) => updateExperience(index, 'achievements', event.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={addExperience} className="builder-secondary-btn" style={{ marginTop: '18px' }}>
+              + Add Another Experience
+            </button>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div>
             <h3>
               Add Achievements & Certifications
             </h3>
@@ -471,8 +678,9 @@ const ResumeBuilderWizard = ({
 
             <div className="builder-form-grid">
               <div className="builder-field full">
-                <label>Achievements</label>
+                <label htmlFor="builder-achievements">Achievements</label>
                 <textarea
+                  id="builder-achievements"
                   placeholder="Built 5+ full-stack projects&#10;Solved 150+ coding problems&#10;Participated in hackathons"
                   value={formData.achievements}
                   onChange={(e) =>
@@ -485,8 +693,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field full">
-                <label>Certifications</label>
+                <label htmlFor="builder-certifications">Certifications</label>
                 <textarea
+                  id="builder-certifications"
                   placeholder="Machine Learning Certification&#10;Python for Data Science&#10;Google Cloud Fundamentals"
                   value={formData.certifications}
                   onChange={(e) =>
@@ -501,7 +710,7 @@ const ResumeBuilderWizard = ({
           </div>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <div>
             <h3>
               Education Details
@@ -513,8 +722,9 @@ const ResumeBuilderWizard = ({
 
             <div className="builder-form-grid">
               <div className="builder-field">
-                <label>College</label>
+                <label htmlFor="builder-college">College</label>
                 <input
+                  id="builder-college"
                   placeholder="Your college name"
                   value={formData.education.college}
                   onChange={(e) => updateEducation('college', e.target.value)}
@@ -522,8 +732,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field">
-                <label>Degree</label>
+                <label htmlFor="builder-degree">Degree</label>
                 <input
+                  id="builder-degree"
                   placeholder="B.Tech / B.E / MCA / B.Sc"
                   value={formData.education.degree}
                   onChange={(e) => updateEducation('degree', e.target.value)}
@@ -531,8 +742,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field">
-                <label>Branch</label>
+                <label htmlFor="builder-branch">Branch</label>
                 <input
+                  id="builder-branch"
                   placeholder="CSE / AIML / IT"
                   value={formData.education.branch}
                   onChange={(e) => updateEducation('branch', e.target.value)}
@@ -540,8 +752,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field">
-                <label>CGPA</label>
+                <label htmlFor="builder-cgpa">CGPA</label>
                 <input
+                  id="builder-cgpa"
                   placeholder="8.5"
                   value={formData.education.cgpa}
                   onChange={(e) => updateEducation('cgpa', e.target.value)}
@@ -549,8 +762,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field">
-                <label>Graduation Year</label>
+                <label htmlFor="builder-graduation-year">Graduation Year</label>
                 <input
+                  id="builder-graduation-year"
                   placeholder="2026"
                   value={formData.education.graduationYear}
                   onChange={(e) =>
@@ -560,8 +774,9 @@ const ResumeBuilderWizard = ({
               </div>
 
               <div className="builder-field">
-                <label>Coursework</label>
+                <label htmlFor="builder-coursework">Coursework</label>
                 <input
+                  id="builder-coursework"
                   placeholder="Machine Learning, DBMS, DSA"
                   value={formData.education.coursework}
                   onChange={(e) => updateEducation('coursework', e.target.value)}
@@ -571,7 +786,7 @@ const ResumeBuilderWizard = ({
           </div>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <div>
             <h3>
               Choose Template
@@ -592,6 +807,7 @@ const ResumeBuilderWizard = ({
                 <button
                   key={template}
                   type="button"
+                  aria-pressed={formData.template === template}
                   onClick={() =>
                     setFormData((prev) => ({
                       ...prev,
@@ -627,7 +843,7 @@ const ResumeBuilderWizard = ({
         </button>
 
         <div className="builder-actions-right">
-          {step < 5 ? (
+          {step < 6 ? (
             <button
               type="button"
               onClick={() => setStep((prev) => prev + 1)}

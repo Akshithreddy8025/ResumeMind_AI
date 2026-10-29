@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
+import { auth } from '../lib/firebase'
 
 export default function AuthGuard({ children }) {
   const router = useRouter()
@@ -11,72 +12,58 @@ export default function AuthGuard({ children }) {
   const [allowed, setAllowed] = useState(false)
 
   useEffect(() => {
-    checkAuth()
-  }, [pathname])
+    let active = true
 
-  const safeParse = (value) => {
-    try {
-      return JSON.parse(value)
-    } catch {
-      return null
-    }
-  }
+    const checkAuth = async () => {
+      setCheckingAuth(true)
+      setAllowed(false)
 
-  const checkAuth = () => {
-    if (typeof window === 'undefined') return
-
-    setCheckingAuth(true)
-    setAllowed(false)
-
-    const publicRoutes = ['/', '/login', '/signup']
-    const verifyRoute = '/verify-email'
-
-    const session = safeParse(
-      localStorage.getItem('resumemind_session')
-    )
-
-    const isPublicRoute = publicRoutes.includes(pathname)
-    const isVerifyRoute = pathname === verifyRoute
-
-    if (!session) {
-      if (isPublicRoute) {
+      if (pathname === '/' || pathname === '/login' || pathname === '/signup') {
         setAllowed(true)
         setCheckingAuth(false)
         return
       }
 
-      router.replace('/login')
-      return
+      try {
+        await auth.authStateReady()
+        if (!active) return
+
+        const user = auth.currentUser
+        if (!user) {
+          router.replace('/login')
+          return
+        }
+
+        const trustedProvider = user.providerData.some(({ providerId }) =>
+          ['google.com', 'microsoft.com'].includes(providerId)
+        )
+        const verified = user.emailVerified || trustedProvider
+
+        if (!verified && pathname !== '/verify-email') {
+          router.replace('/verify-email')
+          return
+        }
+
+        if (verified && pathname === '/verify-email') {
+          router.replace('/dashboard')
+          return
+        }
+
+        setAllowed(true)
+      } catch {
+        if (!active) return
+        console.error('Unable to verify the Firebase session.')
+        router.replace('/login')
+      } finally {
+        if (active) setCheckingAuth(false)
+      }
     }
 
-    const provider = session.provider || session.providerId || ''
-
-    const isTrustedProvider =
-      provider === 'google' ||
-      provider === 'google.com' ||
-      provider === 'microsoft' ||
-      provider === 'microsoft.com'
-
-    const emailVerified = Boolean(session.emailVerified)
-
-    if (session && (pathname === '/login' || pathname === '/signup')) {
-      router.replace('/dashboard')
-      return
+    checkAuth()
+    return () => {
+      active = false
     }
-
-    if (!emailVerified && !isTrustedProvider && !isVerifyRoute) {
-      router.replace('/verify-email')
-      return
-    }
-
-    if ((emailVerified || isTrustedProvider) && isVerifyRoute) {
-      router.replace('/dashboard')
-      return
-    }
-
-    setAllowed(true)
-    setCheckingAuth(false)
-  }
+  }, [pathname])
 
   if (checkingAuth) {
     return (

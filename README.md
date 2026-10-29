@@ -330,6 +330,8 @@ Backend runs on:
 http://localhost:5000
 ```
 
+The backend requires Node.js 22 or newer for the selected Firebase Admin SDK.
+
 ---
 
 ## 🔑 Environment Variables
@@ -369,7 +371,27 @@ Add:
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 PORT=5000
+FIREBASE_PROJECT_ID=your_firebase_project_id
+FIREBASE_SERVICE_ACCOUNT_JSON=your_service_account_json
+CLIENT_ORIGINS=http://localhost:3000,https://your-frontend.example
+AI_RATE_LIMIT_WINDOW_MS=60000
+AI_ANALYZE_RATE_LIMIT_MAX=10
+AI_RESUME_RATE_LIMIT_MAX=5
 ```
+
+For Firebase Admin, configure either `FIREBASE_SERVICE_ACCOUNT_JSON` as a secret
+or `GOOGLE_APPLICATION_CREDENTIALS` pointing to a mounted service-account file.
+On a Google Cloud runtime, Application Default Credentials can be used. The Admin
+credential must belong to the same Firebase project as the client sign-in project.
+Never commit service-account credentials or put them in a `NEXT_PUBLIC_*` variable.
+See `server/.env.example` for placeholder-only settings.
+
+The only frontend environment variable currently read by the application is
+`NEXT_PUBLIC_API_URL`. Firebase's browser configuration is currently embedded in
+`client/lib/firebase.js`; its web API key is public client configuration, not an
+Admin credential. If changing Firebase projects, update the browser configuration
+and `FIREBASE_PROJECT_ID` together, and configure appropriate Firebase API key
+restrictions, enabled sign-in providers, and authorized domains in Firebase Console.
 
 ---
 
@@ -381,6 +403,8 @@ Enable these sign-in providers:
 
 - Email/Password
 - Google
+- Microsoft, if Microsoft sign-in is offered for the deployment; configure its OAuth
+  application details in Firebase Authentication.
 
 Add authorized domains:
 
@@ -416,6 +440,8 @@ https://resume-mind-ai-plum.vercel.app
 ### Backend Deployment
 
 Backend is deployed using Render.
+Ensure the Render service uses Node.js 22 or newer as required by
+`server/package.json`.
 
 Backend live URL:
 
@@ -433,6 +459,106 @@ Render environment variable:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
+FIREBASE_PROJECT_ID=your_firebase_project_id
+FIREBASE_SERVICE_ACCOUNT_JSON=store-this-as-a-render-secret
+CLIENT_ORIGINS=https://resume-mind-ai-plum.vercel.app
+```
+
+Configure these values in Render's secret/environment settings, not in source control.
+Set the frontend API URL in Vercel and list each exact deployed frontend origin in
+`CLIENT_ORIGINS`. The default CORS list also supports the existing frontend deployments
+and local development; setting `CLIENT_ORIGINS` replaces that list.
+
+Firebase Console deployment steps:
+
+1. Confirm Email/Password and Google providers remain enabled in Authentication.
+2. Confirm the deployed frontend domain is in Authentication's authorized domains.
+3. Create/identify a Firebase Admin service account for the same project and provide
+   its credentials to Render as `FIREBASE_SERVICE_ACCOUNT_JSON` (or use mounted ADC).
+4. Do not commit the downloaded credential file or paste its contents into source files.
+
+### Privacy and data handling (source-code observations)
+
+- Firebase Authentication handles sign-in. The browser workspace also stores profile
+  metadata, settings, resume records, and analysis/report history in `localStorage`.
+  This storage is available to scripts running on the same origin and remains in the
+  browser until the user clears it, the browser removes it, or a workspace action removes
+  the relevant keys.
+- Signing out clears the cached profile/session and the latest-analysis pointers, but
+  preserves saved resumes and report history in that browser. Reset Workspace removes the
+  workspace records and settings; it does not delete the Firebase account or account
+  metadata.
+- For analysis, the browser uploads the selected PDF and job-description fields to the
+  backend. The backend buffers the PDF in memory, parses text, and sends resume text and
+  the supplied role/company/job-description context to Gemini. Optimized-resume generation
+  also sends the submitted resume, analysis, and user-entered answers to Gemini.
+- The application code does not write uploaded PDF files or analysis results to a server
+  database. This does not establish the hosting platform's logs/retention practices or
+  Gemini's data handling/retention terms; the service owner must review those provider
+  policies and disclose them accurately.
+- The Privacy and Terms pages are explicitly draft notices, not published legal documents.
+  Obtain owner/legal review and replace or approve that content before public launch.
+
+### Release checklist
+
+1. Use Node.js 22 or newer for the backend (as required by `server/package.json`).
+2. Install from lockfiles and verify locally:
+
+   ```bash
+   cd client
+   npm ci
+   npm run build
+
+   cd ../server
+   npm ci
+   npm test
+   npm start
+   ```
+
+3. Configure the Vercel project root as `client`, install with `npm ci`, build with
+   `npm run build`, and set `NEXT_PUBLIC_API_URL` to the deployed backend base URL.
+4. Configure the Render service root as `server`, build with `npm ci`, start with
+   `npm start`, and set the backend variables listed in `server/.env.example` as platform
+   environment settings/secrets. Set Node.js 22 or newer.
+5. In Firebase Console, confirm that the browser config and Admin credentials refer to
+   the same project; enable only the intended providers, add each deployed frontend
+   hostname to Authorized domains, and configure the Microsoft OAuth provider if enabled.
+6. Set `CLIENT_ORIGINS` to the exact HTTPS frontend origin(s), without paths or trailing
+   route segments. Set `GEMINI_API_KEY`, `FIREBASE_PROJECT_ID`, and one supported Firebase
+   Admin credential source. `PORT` and the AI rate-limit variables are optional; defaults
+   are documented in `server/.env.example`.
+7. Verify the public backend health endpoint and run an authenticated, non-sensitive
+   smoke test after staging is configured. Do not use a real resume for smoke testing.
+
+The browser Firebase configuration is compiled into the frontend today; it is not read
+from `NEXT_PUBLIC_FIREBASE_*` environment variables. Treat the web API key as public,
+restrict it in Firebase/Google Cloud settings, and never place Firebase Admin service
+account credentials in frontend configuration.
+
+The AI limits default to 10 analyses and 5 optimized-resume generations per Firebase UID
+per 60 seconds. The limiter is in-memory and per backend process; with multiple Render
+instances, each instance has its own counter. Use a shared store-backed limiter if strict
+cross-instance enforcement is required.
+
+### Protected API Requests
+
+Both AI endpoints require a current Firebase ID token in
+the `Authorization` header using the Bearer scheme. The frontend obtains the token from
+the signed-in Firebase user; the backend verifies it with Firebase Admin, including
+revocation checks.
+`GET /` and `GET /api/health` remain public. Missing/invalid tokens receive HTTP 401;
+unconfigured Firebase Admin credentials fail closed with HTTP 503.
+
+The analysis endpoint accepts multipart PDF uploads up to 5 MB with a PDF signature,
+company/role fields, and a job description up to 20,000 characters. Optimized-resume
+requests must be JSON, include an object-valued `userAnswers`, and fit within the global
+256 KB JSON limit and the 50 KB `userAnswers` limit.
+
+Run backend regression tests with:
+
+```bash
+cd server
+npm test
 ```
 
 Backend CORS should allow:

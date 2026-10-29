@@ -1,7 +1,13 @@
 node_modules
 .next
 .env
+.env.*
+!.env.example
 uploads
 dist
-buildclient/.env.local
+build
+**/*service-account*.json
+**/*service_account*.json
+**/*serviceAccount*.json
+**/firebase-adminsdk*.jsonclient/.env.local
 client/.env.local

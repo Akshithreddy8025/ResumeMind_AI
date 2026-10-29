@@ -1,7 +1,10 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../../lib/accountStorage.js'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import {
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -15,6 +18,48 @@ import '../styles/profile.css'
 import Navbar from '../../components/Navbar'
 import AuthGuard from '../../components/AuthGuard'
 import { auth } from '../../lib/firebase'
+import { projectRouteId } from '../../lib/workspaceRoutes'
+
+function getResumeProjects(resume) {
+  if (Array.isArray(resume?.data?.projects)) return resume.data.projects
+  if (Array.isArray(resume?.projects)) return resume.projects
+  return []
+}
+
+function readStoredObject(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch {
+    console.error(`Unable to parse browser profile data for ${key}.`)
+    return {}
+  }
+}
+
+function readStoredArray(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(value)
+      ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+      : []
+  } catch {
+    console.error(`Unable to parse browser workspace data for ${key}.`)
+    return []
+  }
+}
+
+function reportScore(report) {
+  const result = report?.result && typeof report.result === 'object' && !Array.isArray(report.result)
+    ? report.result
+    : report || {}
+  const value = result.atsScore ?? report?.atsScore ?? report?.score
+  if (
+    (typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && value.trim() === '')
+  ) return null
+  const number = Number(value)
+  return Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : null
+}
 
 export default function ProfilePage() {
   const router = useRouter()
@@ -35,6 +80,10 @@ export default function ProfilePage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const bestAtsScore = reports.reduce((best, report) => {
+    const score = reportScore(report)
+    return score === null ? best : Math.max(best ?? score, score)
+  }, null)
 
   useEffect(() => {
 
@@ -43,29 +92,12 @@ export default function ProfilePage() {
   
         if (currentUser) {
   
-          const savedUser = JSON.parse(
-            localStorage.getItem('resumemind_user') || '{}'
-          )
-  
           const mergedUser = {
-  
             ...currentUser,
-  
             photoURL:
-  
               currentUser.photoURL ||
-  
               currentUser.providerData?.[0]?.photoURL ||
-  
-              savedUser.photoURL ||
-  
-              `https://ui-avatars.com/api/?name=${
-                encodeURIComponent(
-                  currentUser.displayName ||
-                  currentUser.email ||
-                  'User'
-                )
-              }&background=0D8ABC&color=fff`
+              ''
           }
   
           setUser(mergedUser)
@@ -88,33 +120,27 @@ export default function ProfilePage() {
   }, [])
 
   const loadLocalData = () => {
-    const savedResumes = JSON.parse(
-      localStorage.getItem('resumemind_created_resumes') || '[]'
+    const savedResumes = [
+      ...readStoredArray('resumemind_saved_resumes'),
+      ...readStoredArray('resumemind_created_resumes')
+    ]
+    const resumes = savedResumes.filter((resume, index, list) =>
+      resume.id && index === list.findIndex((item) => String(item.id) === String(resume.id))
+    )
+    const storedReports = [
+      ...readStoredArray('resumemind_saved_reports'),
+      ...readStoredArray('resumemind_analysis_history')
+    ]
+    const latestAnalysis = readStoredObject('resumemind_latest_analysis')
+    const reports = [
+      ...storedReports,
+      ...(latestAnalysis.id ? [latestAnalysis] : [])
+    ].filter((report, index, list) =>
+      report.id && index === list.findIndex((item) => String(item.id) === String(report.id))
     )
 
-    const savedReports = JSON.parse(
-      localStorage.getItem('resumemind_saved_reports') || '[]'
-    )
-
-    const latestAnalysis = localStorage.getItem('resumemind_latest_analysis')
-
-    let finalReports = savedReports
-
-    if (latestAnalysis && savedReports.length === 0) {
-      finalReports = [
-        {
-          id: Date.now(),
-          title: 'Latest Resume Analysis',
-          company: 'Google',
-          role: 'Software Engineer',
-          score: 92,
-          createdAt: new Date().toLocaleDateString()
-        }
-      ]
-    }
-
-    setResumes(savedResumes)
-    setReports(finalReports)
+    setResumes(resumes)
+    setReports(reports)
   }
 
   const saveLocalUser = (updatedName) => {
@@ -231,31 +257,42 @@ export default function ProfilePage() {
   }
 
   const handleDeleteResume = (resumeId) => {
-    const updated = resumes.filter((resume) => resume.id !== resumeId)
+    const updated = resumes.filter((resume) => String(resume.id) !== String(resumeId))
 
     setResumes(updated)
-    localStorage.setItem('resumemind_created_resumes', JSON.stringify(updated))
+    for (const key of ['resumemind_saved_resumes', 'resumemind_created_resumes']) {
+      const stored = readStoredArray(key).filter((resume) => String(resume.id) !== String(resumeId))
+      localStorage.setItem(key, JSON.stringify(stored))
+    }
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
 
     showSuccess('Resume deleted successfully.')
   }
 
   const handleEditResume = (resumeId) => {
-    localStorage.setItem('resumemind_edit_resume_id', String(resumeId))
-    router.push('/templates')
+    router.push(`/resumes/${encodeURIComponent(String(resumeId))}/edit`)
   }
 
   const handleDeleteReport = (reportId) => {
-    const updated = reports.filter((report) => report.id !== reportId)
+    const updated = reports.filter((report) => String(report.id) !== String(reportId))
 
     setReports(updated)
-    localStorage.setItem('resumemind_saved_reports', JSON.stringify(updated))
+    for (const key of ['resumemind_saved_reports', 'resumemind_analysis_history']) {
+      const stored = readStoredArray(key).filter((report) => String(report.id) !== String(reportId))
+      localStorage.setItem(key, JSON.stringify(stored))
+    }
+    const latest = readStoredObject('resumemind_latest_analysis')
+    if (String(latest.id) === String(reportId)) {
+      localStorage.removeItem('resumemind_latest_analysis')
+      localStorage.removeItem('resumemind_latest_meta')
+    }
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
 
     showSuccess('Report deleted successfully.')
   }
 
   const handleViewReport = (reportId) => {
-    localStorage.setItem('resumemind_view_report_id', String(reportId))
-    router.push('/dashboard')
+    router.push(`/report/${encodeURIComponent(String(reportId))}`)
   }
 
   const handleDeleteAccount = async () => {
@@ -276,24 +313,47 @@ export default function ProfilePage() {
 
     try {
       await deleteUser(user)
-
-      localStorage.removeItem('resumemind_user')
-      localStorage.removeItem('resumemind_session')
-      localStorage.removeItem('resumemind_latest_analysis')
-      localStorage.removeItem('resumemind_latest_meta')
-      localStorage.removeItem('resumemind_created_resumes')
-      localStorage.removeItem('resumemind_saved_reports')
-
-      router.push('/signup')
     } catch (err) {
       if (err.code === 'auth/requires-recent-login') {
         showError('Please logout and login again before deleting your account.')
       } else {
         showError('Unable to delete account. Please try again.')
       }
+      setLoading(false)
+      return
+    }
+
+    try {
+      [
+        'resumemind_ai_analysis_report',
+        'resumemind_analysis_history',
+        'resumemind_created_resumes',
+        'resumemind_edit_resume_id',
+        'resumemind_editor_resume',
+        'resumemind_latest_analysis',
+        'resumemind_latest_meta',
+        'resumemind_saved_reports',
+        'resumemind_saved_resumes',
+        'resumemind_selected_resume',
+        'resumemind_selected_template',
+        'resumemind_session',
+        'resumemind_settings',
+        'resumemind_target_selection',
+        'resumemind_user',
+        'resumemind_user_profile',
+        'resumemind_view_report_id'
+      ].forEach((key) => localStorage.removeItem(key))
+      window.dispatchEvent(new Event('resumemind:workspace-updated'))
+    } catch (error) {
+      console.error('Firebase account deleted, but browser data cleanup failed.')
+      showError('Your account was deleted, but some local workspace data could not be cleared. Clear this site’s browser data manually.')
+      router.push('/signup')
+      return
     } finally {
       setLoading(false)
     }
+
+    router.push('/signup')
   }
 
   const getInitial = () => {
@@ -405,14 +465,14 @@ export default function ProfilePage() {
 
               <div className="profile-stat-card">
                 <span>🎯</span>
-                <h3>92%</h3>
+                <h3>{bestAtsScore === null ? '—' : `${bestAtsScore}%`}</h3>
                 <p>Best ATS Score</p>
               </div>
 
               <div className="profile-stat-card">
                 <span>🚀</span>
-                <h3>Pro</h3>
-                <p>Workspace Status</p>
+                <h3>{user ? 'Signed in' : '—'}</h3>
+                <p>Account Status</p>
               </div>
             </div>
 
@@ -421,6 +481,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   className={activeTab === 'profile' ? 'active' : ''}
+                  aria-pressed={activeTab === 'profile'}
                   onClick={() => setActiveTab('profile')}
                 >
                   👤 Profile Details
@@ -429,6 +490,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   className={activeTab === 'security' ? 'active' : ''}
+                  aria-pressed={activeTab === 'security'}
                   onClick={() => setActiveTab('security')}
                 >
                   🔐 Security
@@ -437,6 +499,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   className={activeTab === 'resumes' ? 'active' : ''}
+                  aria-pressed={activeTab === 'resumes'}
                   onClick={() => setActiveTab('resumes')}
                 >
                   📄 My Resumes
@@ -445,6 +508,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   className={activeTab === 'reports' ? 'active' : ''}
+                  aria-pressed={activeTab === 'reports'}
                   onClick={() => setActiveTab('reports')}
                 >
                   📊 Saved Reports
@@ -453,6 +517,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   className={activeTab === 'danger' ? 'active danger' : ''}
+                  aria-pressed={activeTab === 'danger'}
                   onClick={() => setActiveTab('danger')}
                 >
                   ⚠️ Danger Zone
@@ -583,10 +648,21 @@ export default function ProfilePage() {
                                   <div>
                                     <h3>{resume.title || `Resume ${index + 1}`}</h3>
                                     <p>
-                                      {resume.role || 'ATS Friendly Resume'} · {
-                                        resume.createdAt || 'Recently created'
-                                      }
+                                      {resume.role || 'Role not specified'}
+                                      {resume.createdAt ? ` · ${resume.createdAt}` : ''}
                                     </p>
+                                    {getResumeProjects(resume).length ? (
+                                      <div className="profile-project-links">
+                                        {getResumeProjects(resume).map((project, projectIndex) => (
+                                          <Link
+                                            href={`/profile/projects/${projectRouteId(resume.id, projectIndex)}`}
+                                            key={`${resume.id}-project-${projectIndex}`}
+                                          >
+                                            {project.name || project.title || `Project ${projectIndex + 1}`}
+                                          </Link>
+                                        ))}
+                                      </div>
+                                    ) : null}
                                   </div>
 
                                   <div className="profile-item-actions">
@@ -651,11 +727,20 @@ export default function ProfilePage() {
                               reports.map((report, index) => (
                                 <div className="profile-item-card" key={report.id || index}>
                                   <div>
-                                    <h3>{report.title || `Analysis Report ${index + 1}`}</h3>
+                                    <h3>
+                                      {report.title ||
+                                        report.meta?.fileName ||
+                                        report.result?.fileName ||
+                                        `Analysis Report ${index + 1}`}
+                                    </h3>
                                     <p>
-                                      {report.company || 'Target Company'} · {
-                                        report.role || 'Target Role'
-                                      } · Score {report.score || 0}%
+                                      {report.meta?.company || report.company || report.result?.company || 'Company not specified'} · {
+                                        report.meta?.role || report.role || report.result?.role || 'Role not specified'
+                                      } · {
+                                        reportScore(report) === null
+                                          ? 'Score unavailable'
+                                          : `ATS Score ${reportScore(report)}%`
+                                      }
                                     </p>
                                   </div>
 

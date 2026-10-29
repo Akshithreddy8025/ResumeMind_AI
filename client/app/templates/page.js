@@ -1,7 +1,9 @@
 'use client'
 
+
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 
 import Navbar from '../../components/Navbar'
 import AuthGuard from '../../components/AuthGuard'
@@ -13,7 +15,7 @@ const resumeTemplates = [
     category: 'ATS Friendly',
     level: 'Fresher',
     bestFor: 'Freshers, internships, campus placements',
-    score: 96,
+    builderName: 'ATS Classic',
     accent: 'Blue'
   },
   {
@@ -22,7 +24,7 @@ const resumeTemplates = [
     category: 'AI / ML',
     level: 'Intermediate',
     bestFor: 'AI/ML roles, data science roles',
-    score: 94,
+    builderName: 'AI Engineer',
     accent: 'Purple'
   },
   {
@@ -31,13 +33,13 @@ const resumeTemplates = [
     category: 'Software',
     level: 'Intermediate',
     bestFor: 'SDE, backend, frontend roles',
-    score: 93,
+    builderName: 'Modern Tech',
     accent: 'Cyan'
   }
 ]
 
 export default function TemplatesPage() {
-
+  const router = useRouter()
   const [searchTerm, setSearchTerm] =
     useState('')
 
@@ -47,8 +49,7 @@ export default function TemplatesPage() {
   const [selectedLevel, setSelectedLevel] =
     useState('All')
 
-  const [selectedTemplate, setSelectedTemplate] =
-    useState(resumeTemplates[0])
+  const [actionError, setActionError] = useState('')
 
   const normalize = (value) =>
     String(value || '')
@@ -117,26 +118,31 @@ export default function TemplatesPage() {
   ])
 
   const handleUseTemplate = (template) => {
-
-    setSelectedTemplate(template)
-
-    localStorage.setItem(
-      'resumemind_selected_template',
-      JSON.stringify({
-        id: template.id,
-        name: template.name,
-        category: template.category,
-        level: template.level,
-        selectedAt: new Date().toISOString()
-      })
-    )
+    try {
+      localStorage.setItem(
+        'resumemind_selected_template',
+        JSON.stringify({
+          id: template.id,
+          name: template.name,
+          builderName: template.builderName,
+          category: template.category,
+          level: template.level,
+          selectedAt: new Date().toISOString()
+        })
+      )
+      setActionError('')
+      router.push('/editor?mode=wizard')
+    } catch (error) {
+      console.error('Unable to save selected resume template:', error)
+      setActionError('The selected template could not be saved. Check browser storage and try again.')
+    }
   }
 
   return (
 
     <AuthGuard>
 
-      <div className="page">
+      <div className="page templates-page">
 
         <div className="glow one"></div>
         <div className="glow two"></div>
@@ -191,11 +197,12 @@ export default function TemplatesPage() {
 
               <div className="template-search-box">
 
-                <label>
+                <label htmlFor="template-search">
                   Search templates
                 </label>
 
                 <input
+                  id="template-search"
                   type="text"
                   placeholder="Search AI, SDE, Data..."
                   value={searchTerm}
@@ -206,12 +213,39 @@ export default function TemplatesPage() {
 
               </div>
 
+              <label className="template-filter">
+                Category
+                <select
+                  value={selectedCategory}
+                  onChange={(event) => setSelectedCategory(event.target.value)}
+                >
+                  {categories.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="template-filter">
+                Experience level
+                <select
+                  value={selectedLevel}
+                  onChange={(event) => setSelectedLevel(event.target.value)}
+                >
+                  {levels.map((level) => (
+                    <option key={level} value={level}>{level}</option>
+                  ))}
+                </select>
+              </label>
+
             </div>
 
           </section>
 
+          {actionError ? <p className="templates-error" role="alert">{actionError}</p> : null}
+
           <section className="templates-layout">
 
+            {filteredTemplates.length ? (
             <div className="templates-grid">
 
               {
@@ -240,17 +274,7 @@ export default function TemplatesPage() {
 
                       </div>
 
-                      <div className="template-score">
-
-                        <strong>
-                          {template.score}%
-                        </strong>
-
-                        <span>
-                          ATS
-                        </span>
-
-                      </div>
+                      <span className="template-level">{template.level}</span>
 
                     </div>
 
@@ -274,6 +298,12 @@ export default function TemplatesPage() {
               }
 
             </div>
+            ) : (
+              <div className="templates-empty" role="status">
+                <h2>No templates match those filters</h2>
+                <p>Try another search term, category, or experience level.</p>
+              </div>
+            )}
 
           </section>
 

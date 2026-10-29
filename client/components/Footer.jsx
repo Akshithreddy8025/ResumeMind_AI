@@ -19,14 +19,13 @@ export default function Footer() {
           <div>
             <h4>Product</h4>
             <Link href="/dashboard">Dashboard</Link>
-            <Link href="/templates">Templates</Link>
             <Link href="/company-match">Company Match</Link>
             <Link href="/report">Reports</Link>
           </div>
 
           <div>
             <h4>Resources</h4>
-            <Link href="/history">History</Link>
+            <Link href="/report/history">History</Link>
             <Link href="/skills">Skill Roadmap</Link>
             <Link href="/profile">Profile</Link>
             <Link href="/settings">Settings</Link>
@@ -46,9 +45,13 @@ export default function Footer() {
         <p>© 2026 ResumeMind AI. All rights reserved.</p>
 
         <div className="footer-social">
-          <a href="#">GitHub</a>
-          <a href="#">LinkedIn</a>
-          <a href="#">Twitter</a>
+          <a
+            href="https://github.com/Akshithreddy8025/ResumeMind-AI"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
         </div>
       </div>
     </footer>

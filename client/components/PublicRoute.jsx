@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { auth } from '../lib/firebase'
 
 export default function PublicRoute({ children }) {
   const router = useRouter()
@@ -10,32 +11,37 @@ export default function PublicRoute({ children }) {
   const [allowed, setAllowed] = useState(false)
 
   useEffect(() => {
+    let active = true
+
+    const checkPublicAccess = async () => {
+      try {
+        await auth.authStateReady()
+        if (!active) return
+
+        const user = auth.currentUser
+        if (user) {
+          const trustedProvider = user.providerData.some(({ providerId }) =>
+            ['google.com', 'microsoft.com'].includes(providerId)
+          )
+          router.replace(user.emailVerified || trustedProvider ? '/dashboard' : '/verify-email')
+          return
+        }
+
+        setAllowed(true)
+      } catch {
+        if (!active) return
+        console.error('Unable to check the Firebase session.')
+        setAllowed(true)
+      } finally {
+        if (active) setChecking(false)
+      }
+    }
+
     checkPublicAccess()
+    return () => {
+      active = false
+    }
   }, [])
-
-  const safeParse = (value) => {
-    try {
-      return JSON.parse(value)
-    } catch {
-      return null
-    }
-  }
-
-  const checkPublicAccess = () => {
-    if (typeof window === 'undefined') return
-
-    const session = safeParse(
-      localStorage.getItem('resumemind_session')
-    )
-
-    if (session) {
-      router.replace('/dashboard')
-      return
-    }
-
-    setAllowed(true)
-    setChecking(false)
-  }
 
   if (checking) {
     return (

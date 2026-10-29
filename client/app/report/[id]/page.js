@@ -1,13 +1,146 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../../../lib/accountStorage.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
+import { motion, useReducedMotion } from 'framer-motion'
+import {
+  FiAlertTriangle,
+  FiCheck,
+  FiCheckCircle,
+  FiFileText,
+  FiKey,
+  FiEye,
+  FiEdit3,
+  FiZap,
+  FiPlusCircle,
+  FiTool,
+  FiX,
+  FiDownload,
+  FiArrowLeft
+} from 'react-icons/fi'
 import jsPDF from 'jspdf'
 import html2canvas from 'html2canvas'
 
 import Navbar from '../../../components/Navbar'
 import AuthGuard from '../../../components/AuthGuard'
+import { auth } from '../../../lib/firebase'
+import { normalizeWorkflowPreferences } from '../../../lib/workflowPreferences.mjs'
+
+const clamp = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
+const asArray = (value) => (Array.isArray(value) ? value : [])
+const scoreValue = (value) => {
+  if (
+    (typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && value.trim() === '')
+  ) return null
+  const number = Number(value)
+  return Number.isFinite(number) ? clamp(number) : null
+}
+const formatScore = (value) => value === null ? 'Not available' : `${value}%`
+
+const parseJSON = (value, fallback = []) => {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return fallback
+  }
+}
+
+const textValue = (value) => {
+  if (typeof value === 'string' && value.trim()) return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return textValue(value.name || value.title || value.text || value.value)
+  }
+  return ''
+}
+
+const firstText = (...values) => values.map(textValue).find(Boolean) || ''
+
+const textOf = (item) => {
+  return typeof item === 'string' ? item : firstText(item?.name, item?.title, item?.keyword, item?.text)
+}
+
+function AnimatedNumber({ value, duration = 900 }) {
+  const [display, setDisplay] = useState(0)
+
+  useEffect(() => {
+    const target = clamp(value)
+    let frame
+    const start = performance.now()
+
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / duration)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setDisplay(Math.round(target * eased))
+      if (progress < 1) frame = requestAnimationFrame(tick)
+    }
+
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [value, duration])
+
+  return <>{display}</>
+}
+
+function ScoreRing({ score }) {
+  const circumference = 251.2
+  const offset = score === null
+    ? circumference
+    : circumference - (circumference * score) / 100
+
+  return (
+    <div
+      className="stitch-gauge"
+      role="img"
+      aria-label={score === null ? 'Overall ATS compatibility unavailable' : `Overall ATS compatibility ${score} percent`}
+    >
+      <svg viewBox="0 0 100 100" className="stitch-gauge-svg" role="img" aria-hidden="true">
+        <circle className="stitch-gauge-track" cx="50" cy="50" r="40" fill="transparent" strokeWidth="8" />
+        <motion.circle
+          className="stitch-gauge-progress"
+          cx="50"
+          cy="50"
+          r="40"
+          fill="transparent"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: offset }}
+          transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </svg>
+      <div className="stitch-gauge-content">
+        <strong>{score === null ? '—' : <AnimatedNumber value={score} />}</strong>
+        <span>
+          {score === null
+            ? 'Score unavailable'
+            : score >= 85 ? 'Top 5%' : score >= 70 ? 'Strong Fit' : score >= 50 ? 'Needs Tuning' : 'Needs Work'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function Reveal({ children, className = '', delay = 0 }) {
+  const reduceMotion = useReducedMotion()
+
+  return (
+    <motion.div
+      className={className}
+      initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={reduceMotion ? undefined : { duration: 0.48, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
+}
 
 export default function ReportDetailsPage() {
   const params = useParams()
@@ -15,410 +148,200 @@ export default function ReportDetailsPage() {
   const reportRef = useRef(null)
 
   const [report, setReport] = useState(null)
-  const [allReports, setAllReports] = useState([])
   const [loading, setLoading] = useState(true)
-  const [toast, setToast] = useState(null)
   const [pdfLoading, setPdfLoading] = useState(false)
+  const [toast, setToast] = useState('')
+  const [workflowPreferences, setWorkflowPreferences] = useState(normalizeWorkflowPreferences(null))
+
+  const id = params?.id
 
   useEffect(() => {
-    loadReport()
-  }, [params?.id])
+    const unsubscribe = auth.onAuthStateChanged((currentUser) => {
+      if (!currentUser) {
+        setWorkflowPreferences(normalizeWorkflowPreferences(null))
+        return
+      }
+      try {
+        const saved = parseJSON(localStorage.getItem('resumemind_settings') || '{}', {})
+        setWorkflowPreferences(normalizeWorkflowPreferences(saved))
+      } catch {
+        setWorkflowPreferences(normalizeWorkflowPreferences(null))
+      }
+    })
+    return () => unsubscribe()
+  }, [])
 
-  const safeArray = (value) => {
-    return Array.isArray(value) ? value : []
-  }
-
-  const safeList = (items) => {
-    return Array.isArray(items) ? items : []
-  }
-
-  const safeParse = (value, fallback = []) => {
+  useEffect(() => {
     try {
-      return JSON.parse(value)
-    } catch {
-      return fallback
-    }
-  }
-
-  const clampScore = (score) => {
-    const value = Number(score || 0)
-
-    if (value < 0) return 0
-    if (value > 100) return 100
-
-    return Math.round(value)
-  }
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type })
-
-    setTimeout(() => {
-      setToast(null)
-    }, 2600)
-  }
-
-  const loadReport = () => {
-    try {
-      const analysisHistory = safeParse(
-        localStorage.getItem('resumemind_analysis_history') || '[]',
-        []
+      const history = parseJSON(localStorage.getItem('resumemind_analysis_history') || '[]', [])
+      const saved = parseJSON(localStorage.getItem('resumemind_saved_reports') || '[]', [])
+      const all = [...saved, ...history].filter(
+        (item, index, array) => item && typeof item === 'object' && !Array.isArray(item) && item.id &&
+          index === array.findIndex((entry) => String(entry?.id) === String(item.id))
       )
-
-      const savedReports = safeParse(
-        localStorage.getItem('resumemind_saved_reports') || '[]',
-        []
-      )
-
-      const combinedReports = [
-        ...safeArray(savedReports),
-        ...safeArray(analysisHistory)
-      ]
-
-      const uniqueReports = combinedReports.filter((item, index, array) => {
-        return index === array.findIndex((entry) => String(entry.id) === String(item.id))
-      })
-
-      const selectedReport = uniqueReports.find((item) => {
-        return String(item.id) === String(params?.id)
-      })
-
-      setAllReports(uniqueReports)
-      setReport(selectedReport || null)
+      setReport(all.find((item) => String(item?.id) === String(id)) || null)
     } catch (error) {
       console.error('Failed to load report:', error)
       setReport(null)
-      setAllReports([])
     } finally {
       setLoading(false)
     }
-  }
+  }, [id])
 
-  const getResult = (item = report) => {
-    return item?.result || item || {}
-  }
+  const result = report?.result && typeof report.result === 'object' && !Array.isArray(report.result)
+    ? report.result
+    : report && typeof report === 'object' && !Array.isArray(report) ? report : {}
+  const meta = report?.meta && typeof report.meta === 'object' && !Array.isArray(report.meta)
+    ? report.meta
+    : {}
 
-  const getMeta = (item = report) => {
-    return item?.meta || {}
-  }
+  const company = firstText(meta.company, result.selectedCompany, result.company) || 'Company not specified'
+  const role = firstText(meta.role, result.selectedRole, result.role) || 'Role not specified'
+  const fileName = firstText(meta.fileName, result.fileName, result.resumeName) || 'Resume Report'
+  const generated = [report?.savedAt, report?.createdAt, meta.createdAt]
+    .find((value) => typeof value === 'string' || typeof value === 'number')
 
-  const getCompany = (item = report) => {
-    const result = getResult(item)
-    const meta = getMeta(item)
-
-    return (
-      meta.company ||
-      result.selectedCompany ||
-      result.company ||
-      'Target Company'
-    )
-  }
-
-  const getRole = (item = report) => {
-    const result = getResult(item)
-    const meta = getMeta(item)
-
-    return (
-      meta.role ||
-      result.selectedRole ||
-      result.role ||
-      'Target Role'
-    )
-  }
-
-  const getFileName = (item = report) => {
-    const result = getResult(item)
-    const meta = getMeta(item)
-
-    return (
-      meta.fileName ||
-      result.fileName ||
-      result.resumeName ||
-      'Resume Report'
-    )
-  }
-
-  const getReportDate = (item = report) => {
-    return item?.savedAt || item?.createdAt || item?.meta?.createdAt || null
-  }
-
-  const formatDate = (dateValue) => {
-    if (!dateValue) return 'Unknown date'
-
-    return new Date(dateValue).toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
+  const formatDate = (value) => {
+    if (!value || (typeof value !== 'string' && typeof value !== 'number')) return 'Unknown date'
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return 'Unknown date'
+    return date.toLocaleString('en-IN', {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
     })
   }
 
-  const getScoreLabel = (score) => {
-    if (score >= 85) return 'Excellent'
-    if (score >= 70) return 'Good'
-    if (score >= 50) return 'Average'
-    return 'Needs Work'
-  }
+  const readiness = useMemo(() => {
+    const scores = [
+      result.atsScore,
+      result.companyMatch,
+      result.projectStrength,
+      result.jdMatchScore ?? result.jobDescriptionMatch
+    ].map(scoreValue).filter((value) => value !== null)
 
-  const getScoreTone = (score) => {
-    if (score >= 80) return 'success'
-    if (score >= 60) return 'warning'
-    return 'danger'
-  }
+    return scores.length ? clamp(scores.reduce((sum, value) => sum + value, 0) / scores.length) : null
+  }, [result.atsScore, result.companyMatch, result.projectStrength, result.jdMatchScore, result.jobDescriptionMatch])
 
-  const readinessScore = useMemo(() => {
-    if (!report) return 0
+  const missingKeywords = useMemo(() => asArray(result.missingKeywords).map(textOf).filter(Boolean), [result.missingKeywords])
+  const missingSkills = useMemo(() => asArray(result.missingSkills).map(textOf).filter(Boolean), [result.missingSkills])
+  const strengths = useMemo(() => asArray(result.strengths).map(textOf).filter(Boolean), [result.strengths])
 
-    const result = getResult(report)
+  const keywordMatch = useMemo(() => {
+    const explicit = result.keywordMatch ?? result.keywordMatchScore ?? result.keywordScore
+    if (explicit !== undefined && explicit !== null && explicit !== '') return scoreValue(explicit)
 
-    const ats = Number(result.atsScore || 0)
-    const company = Number(result.companyMatch || 0)
-    const project = Number(result.projectStrength || 0)
+    const matched = asArray(result.matchedKeywords).length || asArray(result.matchedSkills).length
+    const missing = missingKeywords.length
+    if (matched + missing > 0) return scoreValue((matched / (matched + missing)) * 100)
 
-    return clampScore((ats + company + project) / 3)
-  }, [report])
+    return scoreValue(result.jdMatchScore ?? result.jobDescriptionMatch)
+  }, [result.keywordMatch, result.keywordMatchScore, result.keywordScore, result.matchedKeywords, result.matchedSkills, result.jdMatchScore, result.jobDescriptionMatch, missingKeywords.length])
 
-  const keywordInsights = useMemo(() => {
-    const result = getResult(report)
-
-    const missingKeywords = safeList(result.missingKeywords)
-    const missingSkills = safeList(result.missingSkills)
-    const matchedSkills = safeList(result.matchedSkills || result.detectedSkills)
-    const skills = safeList(result.skills).map((skill) => {
-      return typeof skill === 'string' ? skill : skill?.name
-    })
-
-    return {
-      missingKeywords,
-      missingSkills,
-      matchedSkills: [...matchedSkills, ...skills].filter(Boolean)
-    }
-  }, [report])
-
-  const scoreCards = useMemo(() => {
-    const result = getResult(report)
-
-    return [
-      {
-        label: 'ATS Score',
-        value: clampScore(result.atsScore),
-        suffix: '%',
-        description: 'Resume compatibility with ATS screening systems.'
-      },
-      {
-        label: 'Company Match',
-        value: clampScore(result.companyMatch),
-        suffix: '%',
-        description: 'How closely your resume aligns with the target company.'
-      },
-      {
-        label: 'Project Strength',
-        value: clampScore(result.projectStrength),
-        suffix: '%',
-        description: 'Strength and relevance of projects for this role.'
-      },
-      {
-        label: 'JD Match',
-        value: clampScore(result.jdMatchScore || result.jobDescriptionMatch),
-        suffix: '%',
-        description: 'Match between resume content and job description.'
-      }
-    ]
-  }, [report])
+  const metrics = useMemo(() => [
+    { label: 'ATS Structure', value: scoreValue(result.atsStructure ?? result.atsScore), icon: FiFileText, tone: 'blue' },
+    { label: 'Keyword Match', value: keywordMatch, icon: FiKey, tone: 'cyan' },
+    { label: 'Formatting', value: scoreValue(result.formatting ?? result.formattingScore ?? result.resumeFormattingScore), icon: FiEdit3, tone: 'purple' },
+    { label: 'Readability', value: scoreValue(result.readability ?? result.readabilityScore), icon: FiEye, tone: 'coral' }
+  ], [result.atsStructure, result.atsScore, result.formatting, result.formattingScore, result.resumeFormattingScore, result.readability, result.readabilityScore, keywordMatch])
 
   const recommendations = useMemo(() => {
-    const result = getResult(report)
+    const raw = [
+      ...asArray(result.suggestions || result.aiSuggestions),
+      ...asArray(result.weaknesses)
+    ]
+    return raw.map(textOf).filter(Boolean)
+  }, [result.suggestions, result.aiSuggestions, result.weaknesses])
 
-    const suggestions = safeList(result.suggestions || result.aiSuggestions)
-    const weaknesses = safeList(result.weaknesses)
-    const missingSkills = safeList(result.missingSkills).map((skill) => {
-      return `Add stronger evidence for ${typeof skill === 'string' ? skill : skill?.name}.`
-    })
+  const peerData = useMemo(() => {
+    const average = scoreValue(result.industryAverage ?? result.peerAverage)
+    const top10 = scoreValue(result.top10Percent ?? result.topTenPercent ?? result.peerTop10)
+    return {
+      average,
+      top10,
+      you: readiness
+    }
+  }, [result.industryAverage, result.peerAverage, result.top10Percent, result.topTenPercent, result.peerTop10, readiness])
 
-    return [
-      ...suggestions,
-      ...weaknesses,
-      ...missingSkills
-    ].filter(Boolean)
-  }, [report])
-
-  const openReportOnDashboard = () => {
-    if (!report) return
-
-    localStorage.setItem(
-      'resumemind_latest_analysis',
-      JSON.stringify(report)
-    )
-
-    localStorage.setItem(
-      'resumemind_latest_meta',
-      JSON.stringify({
-        ...getMeta(report),
-        company: getCompany(report),
-        role: getRole(report),
-        fileName: getFileName(report),
-        savedAt: getReportDate(report) || new Date().toISOString()
-      })
-    )
-
-    router.push('/dashboard')
+  const showToast = (message) => {
+    setToast(message)
+    window.setTimeout(() => setToast(''), 2500)
   }
 
   const saveReportCopy = () => {
     if (!report) return
-
-    const savedReports = safeParse(
-      localStorage.getItem('resumemind_saved_reports') || '[]',
-      []
-    )
-
-    const copy = {
-      ...report,
-      id: `report_${Date.now()}`,
-      savedAt: new Date().toISOString()
-    }
-
-    const updatedSavedReports = [
-      copy,
-      ...safeArray(savedReports)
-    ]
-
-    localStorage.setItem(
-      'resumemind_saved_reports',
-      JSON.stringify(updatedSavedReports)
-    )
-
-    const updatedCombinedReports = [
-      ...updatedSavedReports,
-      ...allReports
-    ].filter((item, index, array) => {
-      return index === array.findIndex((entry) => String(entry.id) === String(item.id))
-    })
-
-    setAllReports(updatedCombinedReports)
-
+    const savedReports = parseJSON(localStorage.getItem('resumemind_saved_reports') || '[]', [])
+    const copy = { ...report, id: `report_${Date.now()}`, savedAt: new Date().toISOString() }
+    localStorage.setItem('resumemind_saved_reports', JSON.stringify([copy, ...asArray(savedReports)]))
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     showToast('Report copy saved successfully')
   }
 
   const deleteReport = () => {
     if (!report) return
+    if (!window.confirm('Are you sure you want to delete this report?')) return
 
-    const confirmDelete = window.confirm(
-      'Are you sure you want to delete this report?'
-    )
+    const savedReports = parseJSON(localStorage.getItem('resumemind_saved_reports') || '[]', [])
+    const history = parseJSON(localStorage.getItem('resumemind_analysis_history') || '[]', [])
 
-    if (!confirmDelete) return
+    localStorage.setItem('resumemind_saved_reports', JSON.stringify(asArray(savedReports).filter((item) => String(item.id) !== String(report.id))))
+    localStorage.setItem('resumemind_analysis_history', JSON.stringify(asArray(history).filter((item) => String(item.id) !== String(report.id))))
 
-    const savedReports = safeParse(
-      localStorage.getItem('resumemind_saved_reports') || '[]',
-      []
-    )
-
-    const analysisHistory = safeParse(
-      localStorage.getItem('resumemind_analysis_history') || '[]',
-      []
-    )
-
-    const updatedSavedReports = safeArray(savedReports).filter((item) => {
-      return String(item.id) !== String(report.id)
-    })
-
-    const updatedAnalysisHistory = safeArray(analysisHistory).filter((item) => {
-      return String(item.id) !== String(report.id)
-    })
-
-    localStorage.setItem(
-      'resumemind_saved_reports',
-      JSON.stringify(updatedSavedReports)
-    )
-
-    localStorage.setItem(
-      'resumemind_analysis_history',
-      JSON.stringify(updatedAnalysisHistory)
-    )
-
-    const updatedCombinedReports = [
-      ...updatedSavedReports,
-      ...updatedAnalysisHistory
-    ].filter((item, index, array) => {
-      return index === array.findIndex((entry) => String(entry.id) === String(item.id))
-    })
-
-    setAllReports(updatedCombinedReports)
-
-    const latestAnalysis = safeParse(
-      localStorage.getItem('resumemind_latest_analysis') || 'null',
-      null
-    )
-
-    if (String(latestAnalysis?.id) === String(report.id)) {
+    const latest = parseJSON(localStorage.getItem('resumemind_latest_analysis') || 'null', null)
+    if (String(latest?.id) === String(report.id)) {
       localStorage.removeItem('resumemind_latest_analysis')
       localStorage.removeItem('resumemind_latest_meta')
     }
 
-    showToast('Report deleted successfully')
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     router.push('/report')
   }
 
   const downloadTXT = () => {
     if (!report) return
 
-    const result = getResult(report)
+    const content = [
+      'ResumeMind AI — Intelligence Report',
+      '',
+      `File: ${fileName}`,
+      `Company: ${company}`,
+      `Role: ${role}`,
+      `Generated: ${formatDate(generated)}`,
+      '',
+      `Overall ATS Compatibility: ${formatScore(readiness)}`,
+      `ATS Structure: ${formatScore(metrics[0].value)}`,
+      `Keyword Match: ${formatScore(metrics[1].value)}`,
+      `Formatting: ${formatScore(metrics[2].value)}`,
+      `Readability: ${formatScore(metrics[3].value)}`,
+      `Company Match: ${formatScore(scoreValue(result.companyMatch))}`,
+      `Project Strength: ${formatScore(scoreValue(result.projectStrength))}`,
+      `JD Match: ${formatScore(scoreValue(result.jdMatchScore ?? result.jobDescriptionMatch))}`,
+      '',
+      'AI Summary:',
+      firstText(result.summary, result.aiSummary, result.scoreExplanation) || 'No AI summary available.',
+      '',
+      ...(workflowPreferences.includeSkillRoadmap ? [
+        'Missing High-Value Keywords:',
+        missingSkills.join('\n') || missingKeywords.join('\n') || 'None detected.',
+        ''
+      ] : []),
+      'Key Strengths:',
+      strengths.join('\n') || 'None available.',
+      ...(workflowPreferences.showAiSuggestions ? [
+        '',
+        'AI Recommendations:',
+        recommendations.join('\n') || 'No recommendations available.'
+      ] : [])
+    ].join('\n')
 
-    const content = `
-ResumeMind AI Report
-
-File: ${getFileName(report)}
-Company: ${getCompany(report)}
-Role: ${getRole(report)}
-Generated: ${formatDate(getReportDate(report))}
-
-Readiness Score: ${readinessScore}%
-ATS Score: ${result.atsScore || 0}%
-Company Match: ${result.companyMatch || 0}%
-Project Strength: ${result.projectStrength || 0}%
-JD Match Score: ${result.jdMatchScore || result.jobDescriptionMatch || 0}%
-Hiring Probability: ${result.hiringProbability || 'Not available'}
-
-AI Summary:
-${result.summary || result.aiSummary || 'No AI summary available.'}
-
-Score Explanation:
-${result.scoreExplanation || 'No score explanation available.'}
-
-Missing Skills:
-${safeList(result.missingSkills).join('\n') || 'No missing skills detected.'}
-
-Missing Keywords:
-${safeList(result.missingKeywords).join('\n') || 'No missing keywords detected.'}
-
-Matched Skills:
-${keywordInsights.matchedSkills.join('\n') || 'No matched skills available.'}
-
-Strengths:
-${safeList(result.strengths).join('\n') || 'No strengths available.'}
-
-Weaknesses:
-${safeList(result.weaknesses).join('\n') || 'No weaknesses available.'}
-
-AI Suggestions:
-${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggestions available.'}
-`
-
-    const blob = new Blob([content.trim()], {
-      type: 'text/plain;charset=utf-8'
-    })
-
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-
-    link.href = url
-    link.download = `${getFileName(report).replace(/[^a-z0-9]/gi, '-')}-report.txt`
-    link.click()
-
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${fileName.replace(/[^a-z0-9]/gi, '-')}-report.txt`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
     URL.revokeObjectURL(url)
-
-    showToast('TXT report downloaded successfully')
+    showToast('TXT report downloaded')
   }
 
   const downloadPDF = async () => {
@@ -426,81 +349,51 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
 
     try {
       setPdfLoading(true)
-
       const canvas = await html2canvas(reportRef.current, {
         scale: 2,
         useCORS: true,
-        backgroundColor: '#020617'
+        backgroundColor: '#0B1023',
+        logging: false,
+        windowWidth: reportRef.current.scrollWidth
       })
 
-      const imageData = canvas.toDataURL('image/png')
+      const image = canvas.toDataURL('image/png')
       const pdf = new jsPDF('p', 'mm', 'a4')
-
-      const pdfWidth = pdf.internal.pageSize.getWidth()
-      const pdfHeight = pdf.internal.pageSize.getHeight()
-
-      const imageWidth = pdfWidth
-      const imageHeight = (canvas.height * imageWidth) / canvas.width
-
-      let heightLeft = imageHeight
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      const imageHeight = (canvas.height * pageWidth) / canvas.width
+      let remaining = imageHeight
       let position = 0
 
-      pdf.addImage(imageData, 'PNG', 0, position, imageWidth, imageHeight)
-      heightLeft -= pdfHeight
+      pdf.addImage(image, 'PNG', 0, position, pageWidth, imageHeight)
+      remaining -= pageHeight
 
-      while (heightLeft > 0) {
-        position = heightLeft - imageHeight
+      while (remaining > 0) {
+        position = remaining - imageHeight
         pdf.addPage()
-        pdf.addImage(imageData, 'PNG', 0, position, imageWidth, imageHeight)
-        heightLeft -= pdfHeight
+        pdf.addImage(image, 'PNG', 0, position, pageWidth, imageHeight)
+        remaining -= pageHeight
       }
 
-      pdf.save(`${getFileName(report).replace(/[^a-z0-9]/gi, '-')}-report.pdf`)
-
-      showToast('PDF report downloaded successfully')
+      pdf.save(`${fileName.replace(/[^a-z0-9]/gi, '-')}-report.pdf`)
+      showToast('PDF report downloaded')
     } catch (error) {
       console.error('PDF download failed:', error)
-      showToast('PDF download failed. Try TXT download.', 'error')
+      showToast('PDF download failed. Try TXT download.')
     } finally {
       setPdfLoading(false)
     }
   }
 
-  const renderList = (items, emptyText) => {
-    const list = safeList(items)
-
-    if (list.length === 0) {
-      return (
-        <p className="muted-text">
-          {emptyText}
-        </p>
-      )
-    }
-
-    return (
-      <ul className="clean-list">
-        {list.map((item, index) => (
-          <li key={index}>
-            {typeof item === 'string' ? item : item?.name || JSON.stringify(item)}
-          </li>
-        ))}
-      </ul>
-    )
-  }
-
   if (loading) {
     return (
       <AuthGuard>
-        <main className="page">
-          <div className="container">
+        <main className="stitch-report-page">
+          <div className="stitch-report-shell">
             <Navbar />
-
-            <section className="dashboard-skeleton-grid">
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
-            </section>
+            <div className="stitch-loading-grid" aria-label="Loading report">
+              <div /><div /><div />
+            </div>
           </div>
         </main>
       </AuthGuard>
@@ -510,33 +403,14 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
   if (!report) {
     return (
       <AuthGuard>
-        <main className="page">
-          <div className="glow one"></div>
-          <div className="glow two"></div>
-
-          <div className="container">
+        <main className="stitch-report-page">
+          <div className="stitch-report-shell">
             <Navbar />
-
-            <section className="premium-empty-state card">
-              <span>📊</span>
-
-              <h2>
-                Report not found
-              </h2>
-
-              <p>
-                This report may have been deleted or is not available in your local workspace.
-              </p>
-
-              <div className="empty-state-actions">
-                <Link href="/report" className="button">
-                  Back to Reports
-                </Link>
-
-                <Link href="/dashboard" className="button secondary-btn">
-                  Analyze Resume
-                </Link>
-              </div>
+            <section className="stitch-empty">
+              <FiFileText />
+              <h1>Report not found</h1>
+              <p>This analysis is no longer available in your workspace.</p>
+              <Link href="/report" className="stitch-primary-button">Back to Reports</Link>
             </section>
           </div>
         </main>
@@ -544,255 +418,128 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
     )
   }
 
-  const result = getResult(report)
-
   return (
     <AuthGuard>
-      <main className="page">
-        <div className="glow one"></div>
-        <div className="glow two"></div>
-        <div className="glow three"></div>
-
-        <div className="container">
+      <main className="stitch-report-page">
+        <div className="stitch-report-shell">
           <Navbar />
 
-          {toast ? (
-            <div className={`toast ${toast.type}`}>
-              {toast.message}
-            </div>
-          ) : null}
+          {toast ? <div className="stitch-toast" role="status">{toast}</div> : null}
 
-          <section className="report-detail-hero">
-            <div>
-              <span className="eyebrow">
-                Report Details
-              </span>
-
-              <h1>
-                {getFileName(report)}
-              </h1>
-
-              <p>
-                {getCompany(report)} • {getRole(report)} • {formatDate(getReportDate(report))}
-              </p>
-            </div>
-
-            <div className="hero-actions">
-              <Link href="/report" className="button secondary-btn">
-                Back
-              </Link>
-
-              <button
-                type="button"
-                className="button secondary-btn"
-                onClick={downloadTXT}
-              >
-                Download TXT
-              </button>
-
-              <button
-                type="button"
-                className="button"
-                onClick={downloadPDF}
-                disabled={pdfLoading}
-              >
-                {pdfLoading ? 'Generating PDF...' : 'Download PDF'}
-              </button>
-            </div>
-          </section>
-
-          <section className="report-detail-layout" ref={reportRef}>
-            <div className="card report-summary-panel">
-              <div className={`report-readiness-circle ${getScoreTone(readinessScore)}`}>
-                <span>{readinessScore}%</span>
-              </div>
-
-              <h2>
-                {getScoreLabel(readinessScore)} Readiness
-              </h2>
-
-              <p>
-                Overall readiness based on ATS score, company match, project strength,
-                and job-description alignment.
-              </p>
-
-              <div className="report-meta-list">
-                <div>
-                  <span>Company</span>
-                  <strong>{getCompany(report)}</strong>
-                </div>
-
-                <div>
-                  <span>Role</span>
-                  <strong>{getRole(report)}</strong>
-                </div>
-
-                <div>
-                  <span>Generated</span>
-                  <strong>{formatDate(getReportDate(report))}</strong>
-                </div>
-
-                <div>
-                  <span>Hiring Probability</span>
-                  <strong>{result.hiringProbability || 'Not available'}</strong>
-                </div>
+          <header className="stitch-report-header">
+            <div className="stitch-report-heading">
+              <h1>Resume Analysis</h1>
+              <p>Analysis details available for this saved report.</p>
+              <div className="stitch-report-context">
+                <span>{fileName}</span><b>•</b><span>{company}</span><b>•</b><span>{role}</span><b>•</b><span>{formatDate(generated)}</span>
               </div>
             </div>
 
-            <div className="report-detail-content">
-              <div className="report-score-grid">
-                {scoreCards.map((card) => (
-                  <div className="card report-score-card" key={card.label}>
-                    <span>{card.label}</span>
-                    <h3>{card.value}{card.suffix}</h3>
-                    <p>{card.description}</p>
+            <div className="stitch-report-header-actions">
+              <button type="button" onClick={() => router.push('/report')}><FiArrowLeft /> Back</button>
+              <button type="button" onClick={downloadTXT}><FiDownload /> Download TXT</button>
+              <button type="button" className="primary" onClick={downloadPDF} disabled={pdfLoading}>
+                <FiDownload /> {pdfLoading ? 'Generating…' : 'Download PDF'}
+              </button>
+            </div>
+          </header>
+
+          <div className="stitch-bento" ref={reportRef}>
+            <Reveal className="stitch-surface stitch-overall">
+              <h2>Overall ATS Compatibility</h2>
+              <ScoreRing score={readiness} />
+              <p>Your resume is evaluated across ATS structure, keyword alignment, formatting, readability, and role fit.</p>
+              <button type="button" className="stitch-optimize" onClick={() => router.push(`/editor?reportId=${encodeURIComponent(id)}`)}>
+                <FiTool /> Auto-Optimize Now
+              </button>
+            </Reveal>
+
+            <section className="stitch-metrics" aria-label="Resume metrics">
+              {metrics.map((metric, index) => {
+                const Icon = metric.icon
+                return (
+                  <Reveal key={metric.label} delay={index * 0.06}>
+                    <motion.article className="stitch-metric" whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
+                      <div className={`stitch-metric-icon ${metric.tone}`}><Icon /></div>
+                      <div className="stitch-metric-main">
+                        <h3>{metric.label}</h3>
+                        <div className="stitch-progress" role="img" aria-label={metric.value === null ? `${metric.label} unavailable` : `${metric.label} ${metric.value} percent`}>
+                          <motion.span initial={{ width: 0 }} whileInView={{ width: `${metric.value ?? 0}%` }} viewport={{ once: true }} transition={{ duration: 0.8, delay: index * 0.08 }} />
+                        </div>
+                      </div>
+                      <strong>{metric.value === null ? '—' : <><AnimatedNumber value={metric.value} /><small>%</small></>}</strong>
+                    </motion.article>
+                  </Reveal>
+                )
+              })}
+            </section>
+
+            <Reveal className="stitch-surface stitch-peer" delay={0.08}>
+              <h2>Industry Peer Comparison</h2>
+              {peerData.average !== null || peerData.top10 !== null ? (
+                <div className="stitch-chart">
+                  <div className="stitch-axis"><span>100</span><span>50</span><span>0</span></div>
+                  <div className="stitch-bars">
+                    {peerData.average !== null ? (
+                      <div className="stitch-bar-item"><motion.div className="stitch-bar average" initial={{ height: 0 }} whileInView={{ height: `${peerData.average}%` }} viewport={{ once: true }} transition={{ duration: .8 }} /><span>Average</span></div>
+                    ) : null}
+                    {peerData.top10 !== null ? (
+                      <div className="stitch-bar-item"><motion.div className="stitch-bar top10" initial={{ height: 0 }} whileInView={{ height: `${peerData.top10}%` }} viewport={{ once: true }} transition={{ duration: .8, delay: .08 }} /><span>Top 10%</span></div>
+                    ) : null}
+                    {peerData.you !== null ? (
+                      <div className="stitch-bar-item"><motion.div className="stitch-bar you" initial={{ height: 0 }} whileInView={{ height: `${peerData.you}%` }} viewport={{ once: true }} transition={{ duration: .9, delay: .16 }} /><span className="you-label">You</span></div>
+                    ) : null}
                   </div>
-                ))}
-              </div>
-
-              <div className="card report-section-card">
-                <h2>
-                  AI Summary
-                </h2>
-
-                <p>
-                  {result.summary ||
-                    result.aiSummary ||
-                    result.scoreExplanation ||
-                    'No AI summary available for this report.'}
+                </div>
+              ) : (
+                <p className="stitch-peer-empty" role="status">
+                  No industry benchmark data was saved with this report.
                 </p>
-              </div>
+              )}
+            </Reveal>
 
-              <div className="report-two-column">
-                <div className="card report-section-card">
-                  <h2>
-                    Missing Skills
-                  </h2>
+            {workflowPreferences.showAiSuggestions || workflowPreferences.includeSkillRoadmap ? <Reveal className="stitch-surface stitch-insights" delay={0.12}>
+              {workflowPreferences.showAiSuggestions ? <div className="stitch-insight-column">
+                <div className="stitch-section-heading"><FiZap className="cyan" /><h2>AI Recommendations</h2></div>
+                {recommendations.length ? recommendations.slice(0, 3).map((item, index) => (
+                  <motion.div className="stitch-recommendation" key={`${item}-${index}`} initial={{ opacity: 0, x: -10 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: .4, delay: index * .08 }}>
+                    {index === 0 ? <FiAlertTriangle className="coral" /> : <FiPlusCircle className="blue" />}
+                    <div><h3>{index === 0 ? 'Improve Resume Signal' : 'Strengthen Evidence'}</h3><p>{item}</p></div>
+                  </motion.div>
+                )) : (
+                  <div className="stitch-recommendation"><FiFileText className="blue" /><div><h3>No saved recommendations</h3><p>This report does not contain recommendation data.</p></div></div>
+                )}
+              </div> : null}
 
-                  {renderList(keywordInsights.missingSkills, 'No missing skills detected.')}
-                </div>
+              {workflowPreferences.showAiSuggestions && workflowPreferences.includeSkillRoadmap ? <div className="stitch-insight-divider" /> : null}
 
-                <div className="card report-section-card">
-                  <h2>
-                    Missing Keywords
-                  </h2>
-
-                  <div className="workspace-tags">
-                    {keywordInsights.missingKeywords.length > 0 ? (
-                      keywordInsights.missingKeywords.map((keyword, index) => (
-                        <span key={`${keyword}-${index}`}>
-                          {keyword}
-                        </span>
-                      ))
-                    ) : (
-                      <p className="muted-text">
-                        No missing keywords detected.
-                      </p>
-                    )}
+              {workflowPreferences.includeSkillRoadmap ? <div className="stitch-insight-column">
+                <div className="stitch-section-heading"><FiEye className="purple" /><h2>Semantic Gap Analysis</h2></div>
+                <div className="stitch-gap-card">
+                  <h3>Missing High-Value Keywords</h3>
+                  <div className="stitch-tags missing">
+                    {missingKeywords.length ? missingKeywords.slice(0, 10).map((item, index) => <span key={`${item}-${index}`}><FiX />{item}</span>) : <em>No missing keywords detected.</em>}
+                  </div>
+                  <div className="stitch-gap-separator" />
+                  <h3>Key Strengths</h3>
+                  <div className="stitch-tags strengths">
+                    {strengths.length ? strengths.slice(0, 10).map((item, index) => <span key={`${item}-${index}`}><FiCheck />{item}</span>) : <em>No strengths available.</em>}
                   </div>
                 </div>
-              </div>
+              </div> : null}
+            </Reveal> : null}
+          </div>
 
-              <div className="report-two-column">
-                <div className="card report-section-card">
-                  <h2>
-                    Matched Skills
-                  </h2>
-
-                  <div className="workspace-tags success-tags">
-                    {keywordInsights.matchedSkills.length > 0 ? (
-                      keywordInsights.matchedSkills.slice(0, 20).map((skill, index) => (
-                        <span key={`${skill}-${index}`}>
-                          {typeof skill === 'string' ? skill : skill?.name}
-                        </span>
-                      ))
-                    ) : (
-                      <p className="muted-text">
-                        No matched skills available.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="card report-section-card">
-                  <h2>
-                    Strengths
-                  </h2>
-
-                  {renderList(result.strengths, 'No strengths available.')}
-                </div>
-              </div>
-
-              <div className="card report-section-card">
-                <h2>
-                  AI Improvement Suggestions
-                </h2>
-
-                {renderList(recommendations, 'No suggestions available.')}
-              </div>
-
-              <div className="card report-section-card">
-                <h2>
-                  Resume Text Preview
-                </h2>
-
-                <pre className="report-resume-preview">
-                  {result.resumeText || 'Resume text preview is not available.'}
-                </pre>
-              </div>
-            </div>
-          </section>
-
-          <section className="report-bottom-actions card">
-            <div>
-              <h2>
-                Continue improving this resume
-              </h2>
-
-              <p>
-                Reopen this report in dashboard, save a copy, or delete it from your workspace.
-              </p>
-            </div>
-
-            <div className="workspace-actions">
-              <button
-                type="button"
-                onClick={openReportOnDashboard}
-              >
-                Open Dashboard
-              </button>
-
-              <button
-                type="button"
-                onClick={saveReportCopy}
-              >
-                Save Copy
-              </button>
-
-              <button
-                type="button"
-                onClick={downloadTXT}
-              >
-                Download TXT
-              </button>
-
-              <button
-                type="button"
-                onClick={downloadPDF}
-                disabled={pdfLoading}
-              >
-                {pdfLoading ? 'Generating PDF...' : 'Download PDF'}
-              </button>
-
-              <button
-                type="button"
-                className="danger-btn"
-                onClick={deleteReport}
-              >
-                Delete Report
-              </button>
-            </div>
-          </section>
+          <footer className="stitch-report-footer">
+            <strong>ResumeMind AI</strong>
+            <nav>
+              <Link href="/dashboard">Product</Link>
+              <Link href="/report">Reports</Link>
+              <Link href="/company-match">Company</Link>
+              <Link href="/settings">Legal</Link>
+            </nav>
+            <span>© 2026 ResumeMind AI. All rights reserved.</span>
+          </footer>
         </div>
       </main>
     </AuthGuard>

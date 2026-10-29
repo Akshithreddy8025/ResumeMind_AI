@@ -1,11 +1,13 @@
 'use client'
 
+
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { FiArrowRight, FiLock, FiMail, FiUser } from 'react-icons/fi'
+
 import PublicRoute from '../../components/PublicRoute'
-import Navbar from '../../components/Navbar'
-import Signup from "../styles/signup.css";
+
 import {
   auth,
   googleProvider,
@@ -18,6 +20,167 @@ import {
 } from '../../lib/firebase'
 
 import { validateSignupDetails } from '../../lib/validation'
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    width: '100%',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    padding: '40px 24px',
+    background:
+      'radial-gradient(circle at 50% 42%, rgba(59,130,246,.10), transparent 34%), radial-gradient(circle at 20% 80%, rgba(139,92,246,.10), transparent 35%), #050816',
+    color: '#e1e2ec',
+    fontFamily: 'Inter, Arial, sans-serif'
+  },
+  glow: {
+    position: 'absolute',
+    width: '700px',
+    height: '700px',
+    left: '50%',
+    top: '50%',
+    transform: 'translate(-50%, -50%)',
+    borderRadius: '50%',
+    background: 'rgba(59,130,246,.055)',
+    filter: 'blur(110px)',
+    pointerEvents: 'none'
+  },
+  card: {
+    width: '100%',
+    maxWidth: '448px',
+    boxSizing: 'border-box',
+    position: 'relative',
+    zIndex: 1,
+    padding: '40px',
+    borderRadius: '12px',
+    background: '#121A35',
+    border: '1px solid rgba(255,255,255,.08)',
+    boxShadow: '0 25px 50px -12px rgba(0,0,0,.5)'
+  },
+  header: {
+    textAlign: 'center',
+    marginBottom: '32px'
+  },
+  icon: {
+    width: '48px',
+    height: '48px',
+    margin: '0 auto 12px',
+    display: 'grid',
+    placeItems: 'center',
+    borderRadius: '8px',
+    background: '#272a31',
+    border: '1px solid rgba(255,255,255,.1)',
+    color: '#4cd7f6',
+    boxShadow: '0 10px 24px rgba(0,0,0,.2)'
+  },
+  title: {
+    margin: 0,
+    color: '#e1e2ec',
+    fontSize: '24px',
+    lineHeight: 1.3,
+    letterSpacing: '-.01em',
+    fontWeight: 600
+  },
+  subtitle: {
+    margin: '6px 0 0',
+    color: '#c2c6d6',
+    fontSize: '14px',
+    lineHeight: 1.5
+  },
+  form: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '20px'
+  },
+  field: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '7px'
+  },
+  label: {
+    color: '#c2c6d6',
+    fontSize: '12px',
+    lineHeight: 1,
+    letterSpacing: '.02em',
+    fontWeight: 500
+  },
+  inputWrap: {
+    position: 'relative'
+  },
+  inputIcon: {
+    position: 'absolute',
+    left: '12px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    color: 'rgba(194,198,214,.5)',
+    pointerEvents: 'none'
+  },
+  input: {
+    width: '100%',
+    height: '48px',
+    boxSizing: 'border-box',
+    padding: '0 12px 0 40px',
+    borderRadius: '8px',
+    border: '1px solid rgba(255,255,255,.1)',
+    background: '#050816',
+    color: '#e1e2ec',
+    outline: 'none',
+    fontFamily: 'inherit',
+    fontSize: '14px'
+  },
+  button: {
+    width: '100%',
+    height: '48px',
+    marginTop: '4px',
+    borderRadius: '8px',
+    border: '1px solid rgba(255,255,255,.1)',
+    background: 'linear-gradient(180deg, #3B82F6 0%, #2563EB 100%)',
+    color: '#fff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '8px',
+    fontFamily: 'inherit',
+    fontSize: '14px',
+    fontWeight: 500,
+    cursor: 'pointer',
+    boxShadow: '0 12px 25px rgba(37,99,235,.18)'
+  },
+  alert: {
+    padding: '12px',
+    borderRadius: '8px',
+    fontSize: '13px',
+    lineHeight: 1.45,
+    marginBottom: '20px'
+  },
+  error: {
+    background: 'rgba(147,0,10,.18)',
+    border: '1px solid rgba(255,180,171,.2)',
+    color: '#ffdad6'
+  },
+  success: {
+    background: 'rgba(34,197,94,.10)',
+    border: '1px solid rgba(34,197,94,.22)',
+    color: '#bbf7d0'
+  },
+  footer: {
+    margin: '24px 0 0',
+    textAlign: 'center',
+    color: '#c2c6d6',
+    fontSize: '14px',
+    lineHeight: 1.5
+  },
+  link: {
+    color: '#4cd7f6',
+    textDecoration: 'none',
+    fontWeight: 500
+  }
+}
 
 export default function SignupPage() {
   const router = useRouter()
@@ -164,7 +327,6 @@ export default function SignupPage() {
       router.push('/verify-email')
     } catch (error) {
       console.error('Signup error:', error)
-
       setError(getFirebaseErrorMessage(error.code))
     } finally {
       setLoading(false)
@@ -172,234 +334,205 @@ export default function SignupPage() {
   }
 
   const handleGoogleSignup = async () => {
-  if (loading) return
+    if (loading) return
 
-  setError('')
-  setSuccess('')
-  setLoading(true)
+    setError('')
+    setSuccess('')
+    setLoading(true)
 
-  try {
-    const response = await signInWithPopup(
-      auth,
-      googleProvider
-    )
+    try {
+      const response = await signInWithPopup(auth, googleProvider)
 
-    saveSession(response.user, 'google', true)
-    router.push('/dashboard')
-  } catch (error) {
+      saveSession(response.user, 'google', true)
+      router.push('/dashboard')
+    } catch (error) {
+      if (error.code === 'auth/cancelled-popup-request') return
 
-    if (error.code === 'auth/cancelled-popup-request') {
-      return
+      console.error('Google signup error:', error)
+      setError(getFirebaseErrorMessage(error.code))
+    } finally {
+      setLoading(false)
     }
-
-    console.error('Google signup error:', error)
-    setError(getFirebaseErrorMessage(error.code))
-  } finally {
-    setLoading(false)
   }
-}
 
   const handleMicrosoftSignup = async () => {
-  if (loading) return
+    if (loading) return
 
-  setError('')
-  setSuccess('')
-  setLoading(true)
+    setError('')
+    setSuccess('')
+    setLoading(true)
 
-  try {
-    const response = await signInWithPopup(
-      auth,
-      microsoftProvider
-    )
+    try {
+      const response = await signInWithPopup(auth, microsoftProvider)
 
-    saveSession(response.user, 'microsoft', true)
-    router.push('/dashboard')
-  } catch (error) {
+      saveSession(response.user, 'microsoft', true)
+      router.push('/dashboard')
+    } catch (error) {
+      if (error.code === 'auth/cancelled-popup-request') return
 
-    if (error.code === 'auth/cancelled-popup-request') {
-      return
+      console.error('Microsoft signup error:', error)
+      setError(getFirebaseErrorMessage(error.code))
+    } finally {
+      setLoading(false)
     }
-
-    console.error('Microsoft signup error:', error)
-    setError(getFirebaseErrorMessage(error.code))
-  } finally {
-    setLoading(false)
   }
-}
+
   return (
     <PublicRoute>
-      <main className="page">
-        <div className="glow one"></div>
-        <div className="glow two"></div>
-        <div className="glow three"></div>
+      <main style={styles.page}>
+        <div style={styles.glow} aria-hidden="true" />
 
-        <div className="container">
-          <Navbar />
+        <section style={styles.card}>
+          <header style={styles.header}>
+            <div style={styles.icon} aria-hidden="true">
+              <span>✦</span>
+            </div>
 
-          <section className="auth-layout">
-            <div className="auth-copy">
-              <span className="eyebrow">
-                Start Your Journey
-              </span>
+            <h1 style={styles.title}>Create your account</h1>
 
-              <h1>
-                Create your ResumeMind AI account
-              </h1>
+            <p style={styles.subtitle}>
+              Join ResumeMind AI for intelligent career advancement.
+            </p>
+          </header>
 
-              <p>
-                Sign up to analyze resumes, track ATS scores, compare company
-                matches, save reports, and build improved resumes.
-              </p>
+          {error ? (
+            <div style={{ ...styles.alert, ...styles.error }} role="alert">
+              {error}
+            </div>
+          ) : null}
 
-              <div className="auth-feature-list">
-                <span>🚀 AI Resume Analyzer</span>
-                <span>🎯 ATS Score Tracking</span>
-                <span>🏢 Company Match Reports</span>
-                <span>📄 Resume Builder</span>
+          {success ? (
+            <div style={{ ...styles.alert, ...styles.success }} role="status">
+              {success}
+            </div>
+          ) : null}
+
+          <form onSubmit={handleSubmit} style={styles.form}>
+            <div style={styles.field}>
+              <label htmlFor="fullName" style={styles.label}>
+                Full Name
+              </label>
+
+              <div style={styles.inputWrap}>
+                <FiUser
+                  size={20}
+                  style={styles.inputIcon}
+                  aria-hidden="true"
+                />
+
+                <input
+                  id="fullName"
+                  name="name"
+                  type="text"
+                  placeholder="John Doe"
+                  value={formData.name}
+                  onChange={handleChange}
+                  autoComplete="name"
+                  required
+                  style={styles.input}
+                />
               </div>
             </div>
 
-            <div className="auth-card">
-              <span className="auth-icon">
-                ✨
-              </span>
+            <div style={styles.field}>
+              <label htmlFor="email" style={styles.label}>
+                Email
+              </label>
 
-              <h2>
-                Signup
-              </h2>
+              <div style={styles.inputWrap}>
+                <FiMail
+                  size={20}
+                  style={styles.inputIcon}
+                  aria-hidden="true"
+                />
 
-              <p>
-                Create your account using Google, Outlook, or a verified trusted email.
-              </p>
-
-              {error ? (
-                <div className="auth-error">
-                  {error}
-                </div>
-              ) : null}
-
-              {success ? (
-                <div className="auth-success">
-                  {success}
-                </div>
-              ) : null}
-
-              <button
-                type="button"
-                className="google-login-btn"
-                onClick={handleGoogleSignup}
-                disabled={loading}
-              >
-                <span className="google-icon">
-                  G
-                </span>
-
-                {loading ? 'Please wait...' : 'Continue with Google'}
-              </button>
-
-              <button
-                type="button"
-                className="google-login-btn"
-                onClick={handleMicrosoftSignup}
-                disabled={loading}
-                style={{ marginTop: '12px' }}
-              >
-                <span className="google-icon">
-                  M
-                </span>
-
-                {loading ? 'Please wait...' : 'Continue with Outlook'}
-              </button>
-
-              <div className="auth-divider">
-                <span></span>
-
-                <p>
-                  or signup with trusted email
-                </p>
-
-                <span></span>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="john@example.com"
+                  value={formData.email}
+                  onChange={handleChange}
+                  autoComplete="email"
+                  required
+                  style={styles.input}
+                />
               </div>
-
-              <form onSubmit={handleSubmit} className="auth-form">
-                <div className="form-group">
-                  <label>
-                    Full Name
-                  </label>
-
-                  <input
-                    type="text"
-                    name="name"
-                    placeholder="Enter your full name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>
-                    Email
-                  </label>
-
-                  <input
-                    type="email"
-                    name="email"
-                    placeholder="example@gmail.com"
-                    value={formData.email}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>
-                    Password
-                  </label>
-
-                  <input
-                    type="password"
-                    name="password"
-                    placeholder="Create strong password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>
-                    Confirm Password
-                  </label>
-
-                  <input
-                    type="password"
-                    name="confirmPassword"
-                    placeholder="Confirm password"
-                    value={formData.confirmPassword}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="button auth-submit"
-                  disabled={loading}
-                >
-                  {loading ? 'Creating account...' : 'Create Account'}
-                </button>
-              </form>
-
-              <p className="auth-switch">
-                Already have an account?{' '}
-                <Link href="/login">
-                  Login
-                </Link>
-              </p>
             </div>
-          </section>
-        </div>
+
+            <div style={styles.field}>
+              <label htmlFor="password" style={styles.label}>
+                Password
+              </label>
+
+              <div style={styles.inputWrap}>
+                <FiLock
+                  size={20}
+                  style={styles.inputIcon}
+                  aria-hidden="true"
+                />
+
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  placeholder="••••••••"
+                  value={formData.password}
+                  onChange={handleChange}
+                  autoComplete="new-password"
+                  required
+                  style={styles.input}
+                />
+              </div>
+            </div>
+
+            <div style={styles.field}>
+              <label htmlFor="confirmPassword" style={styles.label}>
+                Confirm Password
+              </label>
+
+              <div style={styles.inputWrap}>
+                <FiLock
+                  size={20}
+                  style={styles.inputIcon}
+                  aria-hidden="true"
+                />
+
+                <input
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  type="password"
+                  placeholder="••••••••"
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  autoComplete="new-password"
+                  required
+                  style={styles.input}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              style={{
+                ...styles.button,
+                opacity: loading ? 0.65 : 1,
+                cursor: loading ? 'not-allowed' : 'pointer'
+              }}
+            >
+              {loading ? 'Creating Account...' : 'Create Account'}
+              <FiArrowRight size={18} aria-hidden="true" />
+            </button>
+          </form>
+
+          <p style={styles.footer}>
+            Already have an account?{' '}
+            <Link href="/login" style={styles.link}>
+              Log in
+            </Link>
+          </p>
+        </section>
       </main>
     </PublicRoute>
   )

@@ -1,5 +1,7 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../../lib/accountStorage.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import '../styles/history.css'

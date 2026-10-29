@@ -2,11 +2,13 @@ const {
   GoogleGenerativeAI
 } = require("@google/generative-ai");
 
-if (!process.env.GEMINI_API_KEY) {
-  console.error("Missing GEMINI_API_KEY in environment variables");
+function getGenerativeModel(options) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("Gemini service is not configured");
+  }
+  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+  return genAI.getGenerativeModel(options);
 }
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 // ===============================
 // SAFE JSON PARSER
@@ -29,17 +31,15 @@ const safeJsonParse = (text) => {
     const lastBrace = cleanResponse.lastIndexOf("}");
 
     if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-      console.error("Raw Gemini Response:", cleanResponse);
-      throw new Error("Gemini did not return a valid JSON object");
+      throw new Error("Gemini returned an invalid response");
     }
 
     const jsonText = cleanResponse.slice(firstBrace, lastBrace + 1);
 
     return JSON.parse(jsonText);
   } catch (error) {
-    console.error("Optimized Resume JSON Parse Error:", error.message);
-    console.error("Original Gemini Text:", text);
-    throw error;
+    console.error("Gemini resume response could not be parsed");
+    throw new Error("Gemini returned an invalid response");
   }
 };
 
@@ -165,10 +165,14 @@ exports.generateOptimizedResume = async ({
   userAnswers = {},
   targetRole = "",
   targetCompany = "",
-  jobDescription = ""
+  jobDescription = "",
+  resumeTone = "Professional"
 }) => {
   try {
-    const model = genAI.getGenerativeModel({
+    const normalizedTone = ["Professional", "Concise", "Technical", "Leadership", "Student Friendly"].includes(resumeTone)
+      ? resumeTone
+      : "Professional"
+    const model = getGenerativeModel({
       model: "gemini-2.5-flash-lite",
       generationConfig: {
         temperature: 0.2,
@@ -187,6 +191,7 @@ Your task is to create a company-ready optimized resume for the user based on:
 - Target company
 - Target role
 - Job description
+- Resume tone: ${normalizedTone}
 
 Return ONLY valid JSON.
 Do not include markdown.
@@ -208,6 +213,7 @@ STRICT COMPANY RESUME CREATION RULES
 9. Put unconfirmed missing skills only inside recommendedToLearn.
 10. Tailor the resume to the selected company, selected role, and job description.
 11. Use keywords from the job description only when they match the user's real skills, projects, coursework, or experience.
+12. Apply the selected resume tone: Professional = balanced and recruiter-ready; Concise = shorter direct wording; Technical = implementation and tooling emphasis; Leadership = ownership, scope, and measurable outcomes; Student Friendly = accessible learning-oriented entry-level phrasing. Preserve factual truth.
 12. Avoid generic claims like "hardworking", "quick learner", or "passionate" unless supported by project evidence.
 13. Use strong action verbs such as Built, Developed, Designed, Implemented, Integrated, Automated, Optimized, Deployed, Analyzed, Created.
 14. Each project bullet should follow:
@@ -370,8 +376,6 @@ Important:
     const result = await model.generateContent(prompt);
     const response = result.response.text();
 
-    console.log("Raw Optimized Resume Response:", response);
-
     const parsedResume = safeJsonParse(response);
 
     return {
@@ -423,13 +427,7 @@ Important:
       )
     };
   } catch (error) {
-    console.error("Optimized Resume Gemini Error:", error.message);
-
-    return buildFallbackOptimizedResume({
-      targetRole,
-      targetCompany,
-      userAnswers,
-      analysis
-    });
+    console.error("Gemini optimized resume request failed");
+    throw new Error("Gemini optimized resume request failed");
   }
 };

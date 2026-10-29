@@ -1,10 +1,13 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../../lib/accountStorage.js'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 import Navbar from '../../components/Navbar'
 import AuthGuard from '../../components/AuthGuard'
+import ResumeBuilderWizard from '../../components/ResumeBuilderWizard'
 
 const emptyResume = {
   id: '',
@@ -23,16 +26,87 @@ const emptyResume = {
   updatedAt: ''
 }
 
+function formatEditableText(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string' || typeof value === 'number') return String(value)
+  if (Array.isArray(value)) {
+    return value.map(formatEditableText).filter(Boolean).join('\n')
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const content = formatEditableText(item)
+        return content ? `${key}: ${content}` : ''
+      })
+      .filter(Boolean)
+      .join('\n')
+  }
+  return ''
+}
+
+function formatSkills(value) {
+  if (Array.isArray(value)) return value.filter(Boolean).join(', ')
+  if (value && typeof value === 'object') {
+    return Object.values(value)
+      .flatMap((group) => Array.isArray(group) ? group : [])
+      .filter(Boolean)
+      .join(', ')
+  }
+  return formatEditableText(value)
+}
+
 export default function ResumeEditorPage() {
   const [resume, setResume] = useState(emptyResume)
   const [savedResumes, setSavedResumes] = useState([])
   const [toast, setToast] = useState(null)
   const [activeTab, setActiveTab] = useState('summary')
   const [isDirty, setIsDirty] = useState(false)
+  const [builderContext, setBuilderContext] = useState(null)
+  const [routeModeResolved, setRouteModeResolved] = useState(false)
+  const [editorLoadError, setEditorLoadError] = useState('')
+  const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
     loadEditorResume()
     loadSavedResumes()
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const reportId = params.get('reportId')
+    if (params.get('mode') !== 'wizard' && !reportId) {
+      setRouteModeResolved(true)
+      return
+    }
+
+    const readArray = (key) => {
+      try {
+        const value = JSON.parse(localStorage.getItem(key) || '[]')
+        return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
+      } catch (error) {
+        console.error(`Unable to load ${key} for resume building:`, error)
+        return []
+      }
+    }
+
+    let report = null
+    if (reportId) {
+      const reports = [
+        ...readArray('resumemind_saved_reports'),
+        ...readArray('resumemind_analysis_history')
+      ]
+      report = reports.find((item) => String(item.id) === reportId) || null
+    } else {
+      try {
+        const latest = JSON.parse(localStorage.getItem('resumemind_latest_analysis') || 'null')
+        report = latest && typeof latest === 'object' && !Array.isArray(latest) ? latest : null
+      } catch (error) {
+        console.error('Unable to load the latest analysis for resume building:', error)
+      }
+    }
+
+    setBuilderContext({ reportId, report })
+    setRouteModeResolved(true)
   }, [])
 
   const safeArray = (value) => {
@@ -48,47 +122,44 @@ export default function ResumeEditorPage() {
   }
 
   const normalizeResume = (item = {}) => {
-    const skillsValue = Array.isArray(item.skills)
-      ? item.skills.join(', ')
-      : item.skills || item.detectedSkills?.join?.(', ') || ''
+    const data = item.data && typeof item.data === 'object' ? item.data : item
+    const skillsValue = formatSkills(data.skills || item.skills || item.detectedSkills)
 
     return {
+      ...item,
       id: item.id || '',
-      title: item.title || item.resumeTitle || item.name || '',
+      title: item.title || item.resumeTitle || data.resumeTitle || data.title || item.name || '',
       targetRole:
         item.targetRole ||
         item.role ||
         item.selectedRole ||
+        data.targetRole ||
+        data.role ||
         '',
       targetCompany:
         item.targetCompany ||
         item.company ||
         item.selectedCompany ||
+        data.targetCompany ||
+        data.company ||
         '',
       summary:
+        data.professionalSummary ||
+        data.summary ||
+        data.profileSummary ||
         item.summary ||
         item.profileSummary ||
         item.aiSummary ||
         '',
       skills: skillsValue,
-      experience:
-        item.experience ||
-        item.workExperience ||
-        '',
-      projects:
-        item.projects ||
-        item.projectDetails ||
-        '',
-      education:
-        item.education ||
-        '',
-      certifications:
-        item.certifications ||
-        '',
-      achievements:
-        item.achievements ||
-        '',
+      experience: formatEditableText(data.experience || item.experience || item.workExperience),
+      projects: formatEditableText(data.projects || item.projects || item.projectDetails),
+      education: formatEditableText(data.education || item.education),
+      certifications: formatEditableText(data.certifications || item.certifications),
+      achievements: formatEditableText(data.achievements || item.achievements),
       resumeText:
+        data.resumeText ||
+        data.fullResume ||
         item.resumeText ||
         item.fullResume ||
         '',
@@ -103,6 +174,28 @@ export default function ResumeEditorPage() {
 
   const loadEditorResume = () => {
     try {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get('mode') === 'wizard' || params.has('reportId')) return
+
+      const resumeId = params.get('resumeId')
+      if (resumeId) {
+        const stored = [
+          ...JSON.parse(localStorage.getItem('resumemind_saved_resumes') || '[]'),
+          ...JSON.parse(localStorage.getItem('resumemind_created_resumes') || '[]')
+        ]
+        if (!Array.isArray(stored)) {
+          throw new Error('Saved resume data is invalid.')
+        }
+        const selected = stored.find((item) => String(item?.id) === resumeId)
+        if (!selected) {
+          setResume({ ...emptyResume, id: resumeId })
+          setEditorLoadError('This resume is no longer available in the saved workspace.')
+          return
+        }
+        setResume(normalizeResume(selected))
+        return
+      }
+
       const editorResume = JSON.parse(
         localStorage.getItem('resumemind_editor_resume') || 'null'
       )
@@ -177,6 +270,7 @@ export default function ResumeEditorPage() {
       })
     } catch (error) {
       console.error('Failed to load editor resume:', error)
+      setEditorLoadError('Saved resume data could not be loaded. Please return to the resume workspace.')
 
       setResume({
         ...emptyResume,
@@ -236,6 +330,36 @@ export default function ResumeEditorPage() {
     return resume.title || 'Untitled Resume'
   }
 
+  const buildResumeRecord = (id, createdAt, updatedAt) => {
+    const record = {
+      ...resume,
+      id,
+      title: resume.title || 'Improved Resume',
+      skills: getSkillsArray(),
+      createdAt: createdAt || resume.createdAt || updatedAt,
+      updatedAt
+    }
+
+    if (resume.data && typeof resume.data === 'object') {
+      record.data = {
+        ...resume.data,
+        resumeTitle: record.title,
+        targetRole: record.targetRole,
+        targetCompany: record.targetCompany,
+        professionalSummary: record.summary,
+        skills: record.skills,
+        experience: record.experience,
+        projects: record.projects,
+        education: record.education,
+        certifications: record.certifications,
+        achievements: record.achievements,
+        resumeText: record.resumeText
+      }
+    }
+
+    return record
+  }
+
   const saveResumeToStorage = (items) => {
     localStorage.setItem(
       'resumemind_saved_resumes',
@@ -244,59 +368,49 @@ export default function ResumeEditorPage() {
 
 
     setSavedResumes(items)
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
   }
 
   const saveResume = () => {
-    const now = new Date().toISOString()
+    try {
+      const now = new Date().toISOString()
+      const resumeToSave = buildResumeRecord(resume.id || `resume_${Date.now()}`, resume.createdAt || now, now)
+      const existing = savedResumes.filter((item) => item.id !== resumeToSave.id)
+      const updatedResumes = [resumeToSave, ...existing]
 
-    const resumeToSave = {
-      ...resume,
-      id: resume.id || `resume_${Date.now()}`,
-      title: resume.title || 'Improved Resume',
-      skills: getSkillsArray(),
-      createdAt: resume.createdAt || now,
-      updatedAt: now
+      saveResumeToStorage(updatedResumes)
+      localStorage.setItem('resumemind_editor_resume', JSON.stringify(resumeToSave))
+      setResume(normalizeResume(resumeToSave))
+      setIsDirty(false)
+      setEditorLoadError('')
+      setSaveError('')
+      showToast('Resume saved successfully')
+    } catch (error) {
+      console.error('Unable to save resume:', error)
+      setSaveError('Unable to save this resume in browser storage. Check available storage and try again.')
     }
-
-    const existing = savedResumes.filter((item) => item.id !== resumeToSave.id)
-    const updatedResumes = [resumeToSave, ...existing]
-
-    saveResumeToStorage(updatedResumes)
-
-    localStorage.setItem(
-      'resumemind_editor_resume',
-      JSON.stringify(resumeToSave)
-    )
-
-    setResume(normalizeResume(resumeToSave))
-    setIsDirty(false)
-    showToast('Resume saved successfully')
   }
 
   const saveAsNewVersion = () => {
-    const now = new Date().toISOString()
+    try {
+      const now = new Date().toISOString()
+      const newVersion = buildResumeRecord(`resume_${Date.now()}`, now, now)
+      newVersion.title = `${resume.title || 'Improved Resume'} Version`
+      if (newVersion.data && typeof newVersion.data === 'object') {
+        newVersion.data = { ...newVersion.data, resumeTitle: newVersion.title }
+      }
 
-    const newVersion = {
-      ...resume,
-      id: `resume_${Date.now()}`,
-      title: `${resume.title || 'Improved Resume'} Version`,
-      skills: getSkillsArray(),
-      createdAt: now,
-      updatedAt: now
+      const updatedResumes = [newVersion, ...savedResumes]
+      saveResumeToStorage(updatedResumes)
+      localStorage.setItem('resumemind_editor_resume', JSON.stringify(newVersion))
+      setResume(normalizeResume(newVersion))
+      setIsDirty(false)
+      setSaveError('')
+      showToast('New resume version saved')
+    } catch (error) {
+      console.error('Unable to save resume version:', error)
+      setSaveError('Unable to save a new resume version in browser storage. Check available storage and try again.')
     }
-
-    const updatedResumes = [newVersion, ...savedResumes]
-
-    saveResumeToStorage(updatedResumes)
-
-    localStorage.setItem(
-      'resumemind_editor_resume',
-      JSON.stringify(newVersion)
-    )
-
-    setResume(normalizeResume(newVersion))
-    setIsDirty(false)
-    showToast('New resume version saved')
   }
 
   const clearEditor = () => {
@@ -437,6 +551,104 @@ ${resume.resumeText || 'No resume text added.'}
     }
   ]
 
+  if (!routeModeResolved) {
+    return (
+      <AuthGuard>
+        <main className="page workspace-route" aria-busy="true">
+          <div className="container">
+            <Navbar />
+            <section className="workspace-route__empty" role="status">
+              <p>Loading resume editor...</p>
+            </section>
+          </div>
+        </main>
+      </AuthGuard>
+    )
+  }
+
+  if (builderContext) {
+    const report = builderContext.report
+    const result = report?.result && typeof report.result === 'object'
+      ? report.result
+      : report || {}
+    const meta = report?.meta && typeof report.meta === 'object' ? report.meta : {}
+
+    if (builderContext.reportId && !report) {
+      return (
+        <AuthGuard>
+          <main className="page workspace-route">
+            <div className="container">
+              <Navbar />
+              <section className="workspace-route__empty">
+                <h1>Analysis report not found</h1>
+                <p>This report is no longer available, so the AI builder cannot use its analysis.</p>
+                <div className="workspace-route__actions">
+                  <Link className="button" href="/report">Back to reports</Link>
+                  <Link className="button secondary-btn" href="/resumes">Resume workspace</Link>
+                </div>
+              </section>
+            </div>
+          </main>
+        </AuthGuard>
+      )
+    }
+
+    if (editorLoadError) {
+      return (
+        <AuthGuard>
+          <main className="page workspace-route">
+            <div className="container">
+              <Navbar />
+              <section className="workspace-route__empty" role="alert">
+                <h1>Resume unavailable</h1>
+                <p>{editorLoadError}</p>
+                <div className="workspace-route__actions">
+                  <Link className="button" href="/resumes">Back to resumes</Link>
+                </div>
+              </section>
+            </div>
+          </main>
+        </AuthGuard>
+      )
+    }
+
+    return (
+      <AuthGuard>
+        <main className="page workspace-route resume-builder-workspace">
+          <div className="glow one" aria-hidden="true" />
+          <div className="glow two" aria-hidden="true" />
+          <div className="glow three" aria-hidden="true" />
+          <div className="container">
+            <Navbar />
+            <header className="workspace-route__header">
+              <p className="workspace-route__eyebrow">Resume workspace</p>
+              <h1>AI Resume Builder</h1>
+              <p>
+                Add only details you can verify. Generated resumes are saved in this browser’s local workspace.
+              </p>
+              <div className="workspace-route__actions">
+                {builderContext.reportId ? (
+                  <Link className="button secondary-btn" href={`/report/${encodeURIComponent(builderContext.reportId)}`}>
+                    Back to report
+                  </Link>
+                ) : null}
+                <Link className="button secondary-btn" href="/resumes">Back to resumes</Link>
+                <Link className="button secondary-btn" href="/editor">Open manual editor</Link>
+              </div>
+            </header>
+            <ResumeBuilderWizard
+              analysis={result}
+              oldResumeText={result.resumeText || result.originalResumeText || ''}
+              targetRole={meta.role || result.selectedRole || result.role || ''}
+              targetCompany={meta.company || result.selectedCompany || result.company || ''}
+              jobDescription={meta.jobDescription || result.jobDescription || ''}
+            />
+          </div>
+        </main>
+      </AuthGuard>
+    )
+  }
+
   return (
     <AuthGuard>
       <main className="page">
@@ -452,6 +664,7 @@ ${resume.resumeText || 'No resume text added.'}
               {toast.message}
             </div>
           ) : null}
+          {saveError ? <p className="workspace-route__error" role="alert">{saveError}</p> : null}
 
           <section className="editor-hero">
             <div>

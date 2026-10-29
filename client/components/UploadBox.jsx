@@ -1,17 +1,20 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../lib/accountStorage.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useDropzone } from 'react-dropzone'
 import axios from 'axios'
 import { FiUploadCloud } from 'react-icons/fi'
 import { companyRoles } from '../data/companyRoles'
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'https://resumemind-ai.onrender.com'
+import { API_BASE_URL, getFirebaseAuthorizationHeader } from '../lib/api'
+import { auth } from '../lib/firebase'
+import { normalizeWorkflowPreferences } from '../lib/workflowPreferences.mjs'
 
 export default function UploadBox({
   setResult,
-  setAnalysisMeta
+  setAnalysisMeta,
+  onAnalysisComplete
 }) {
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -28,6 +31,20 @@ export default function UploadBox({
 
   useEffect(() => {
     const savedTarget = localStorage.getItem('resumemind_target_selection')
+    if (!savedTarget) {
+      try {
+        const settings = JSON.parse(localStorage.getItem('resumemind_settings') || '{}')
+        if (settings.defaultCompany && settings.defaultRole) {
+          const selectedData = companyRoles.find((item) => item.company === settings.defaultCompany)
+          if (selectedData) {
+            setCompany(selectedData.company)
+            if (selectedData.roles.includes(settings.defaultRole)) setRole(settings.defaultRole)
+          }
+        }
+      } catch {
+        // Keep the documented initial target when saved settings are malformed.
+      }
+    }
 
     if (savedTarget) {
       try {
@@ -113,13 +130,14 @@ export default function UploadBox({
     }
   }
 
-  const saveAnalysisToHistory = (analysisPayload, currentMeta) => {
+  const saveAnalysisToHistory = (analysisPayload, currentMeta, ownerUid) => {
     const existingHistory = safeParseArray(
       localStorage.getItem('resumemind_analysis_history') || '[]'
     )
 
     const report = {
       id: `report_${Date.now()}`,
+      ownerUid,
       result: analysisPayload,
       meta: {
         fileName: file?.name || 'Resume Report',
@@ -138,26 +156,44 @@ export default function UploadBox({
       ...existingHistory
     ]
 
-    localStorage.setItem(
-      'resumemind_analysis_history',
-      JSON.stringify(updatedHistory)
-    )
+    let preferences = {}
+    try {
+      preferences = JSON.parse(localStorage.getItem('resumemind_settings') || '{}') || {}
+    } catch {
+      preferences = {}
+    }
 
-    localStorage.setItem(
-      'resumemind_saved_reports',
-      JSON.stringify(updatedHistory)
-    )
+    const storeHistory = preferences.storeLocalHistory !== false
+    const autoSaveReports = preferences.autoSaveReports !== false
 
-    localStorage.setItem(
-      'resumemind_latest_analysis',
-      JSON.stringify(report)
-    )
+    if (storeHistory && autoSaveReports) {
+      localStorage.setItem(
+        'resumemind_analysis_history',
+        JSON.stringify(updatedHistory)
+      )
 
-    localStorage.setItem(
-      'resumemind_latest_meta',
-      JSON.stringify(report.meta)
-    )
+      localStorage.setItem(
+        'resumemind_saved_reports',
+        JSON.stringify(updatedHistory)
+      )
 
+      localStorage.setItem(
+        'resumemind_latest_analysis',
+        JSON.stringify(report)
+      )
+
+      localStorage.setItem(
+        'resumemind_latest_meta',
+        JSON.stringify(report.meta)
+      )
+    } else if (storeHistory) {
+      localStorage.setItem(
+        'resumemind_analysis_history',
+        JSON.stringify(updatedHistory)
+      )
+    }
+
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     return report
   }
 
@@ -224,25 +260,36 @@ export default function UploadBox({
   }
 
   const hasValidAnalysis = (analysis) => {
-    if (!analysis || typeof analysis !== 'object') {
+    if (!analysis || typeof analysis !== 'object' || Array.isArray(analysis)) {
       return false
     }
 
-    return Boolean(
-      analysis.atsScore ||
-      analysis.score ||
-      analysis.overallScore ||
-      analysis.summary ||
-      analysis.aiSummary ||
-      analysis.suggestions ||
-      analysis.missingSkills ||
-      analysis.matchedSkills
+    const hasScore = [analysis.atsScore, analysis.score, analysis.overallScore].some((value) =>
+      (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
     )
+    const hasContent = [
+      analysis.summary,
+      analysis.aiSummary,
+      analysis.suggestions,
+      analysis.missingSkills,
+      analysis.matchedSkills
+    ].some((value) =>
+      (typeof value === 'string' && value.trim().length > 0) ||
+      (Array.isArray(value) && value.length > 0)
+    )
+    return hasScore || hasContent
   }
 
   const handleAnalyze = async () => {
     if (!file) {
       alert('Upload Resume First')
+      return
+    }
+
+    const ownerUid = auth.currentUser?.uid
+    if (!ownerUid) {
+      alert('Your session has expired. Please sign in again before analyzing a resume.')
       return
     }
 
@@ -277,32 +324,51 @@ export default function UploadBox({
       formData.append('role', role)
       formData.append('jobDescription', jobDescription)
 
+      let workflowPreferences = normalizeWorkflowPreferences(null)
+      try {
+        workflowPreferences = normalizeWorkflowPreferences(
+          JSON.parse(localStorage.getItem('resumemind_settings') || '{}')
+        )
+      } catch {
+        workflowPreferences = normalizeWorkflowPreferences(null)
+      }
+      formData.append('analysisDepth', workflowPreferences.analysisDepth)
+
+      if (auth.currentUser?.uid !== ownerUid) {
+        throw new Error('Your account changed during analysis. The result was not saved. Please try again.')
+      }
+
+      const headers = await getFirebaseAuthorizationHeader()
+      if (auth.currentUser?.uid !== ownerUid) {
+        throw new Error('Your account changed during analysis. The result was not saved. Please try again.')
+      }
+
       const response = await axios.post(
         `${API_BASE_URL}/api/analyze`,
         formData,
         {
-          headers: {
-            'Content-Type': 'multipart/form-data'
-          },
+          headers,
           timeout: 120000
         }
       )
 
+      if (auth.currentUser?.uid !== ownerUid) {
+        throw new Error('Your account changed during analysis. The result was not saved. Please try again.')
+      }
+
       const analysisFromBackend = normalizeBackendAnalysis(response.data)
 
       if (!hasValidAnalysis(analysisFromBackend)) {
-        console.error('Unexpected backend response:', response.data)
+        console.error('Unexpected backend analysis response format.')
         alert('Analysis completed but backend returned an unexpected format.')
         return
       }
 
       const analysisPayload = {
         ...analysisFromBackend,
-        atsScore:
-          analysisFromBackend.atsScore ||
-          analysisFromBackend.score ||
-          analysisFromBackend.overallScore ||
-          0,
+        atsScore: analysisFromBackend.atsScore ??
+          analysisFromBackend.score ??
+          analysisFromBackend.overallScore,
         selectedCompany: company,
         selectedRole: role,
         company,
@@ -313,12 +379,18 @@ export default function UploadBox({
 
       setResult(analysisPayload)
 
-      saveAnalysisToHistory(analysisPayload, currentMeta)
+      const savedReport = saveAnalysisToHistory(analysisPayload, currentMeta, ownerUid)
 
-      alert('Analysis completed successfully.')
+      if (onAnalysisComplete) {
+        onAnalysisComplete(savedReport)
+      } else {
+        alert('Analysis completed successfully.')
+      }
     } catch (error) {
-      console.error('Analysis failed:', error)
-      console.error('Backend response:', error?.response?.data)
+      console.error('Resume analysis request failed.', {
+        code: error?.code,
+        status: error?.response?.status
+      })
 
       alert(getErrorMessage(error))
     } finally {

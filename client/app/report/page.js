@@ -1,5 +1,7 @@
 'use client'
 
+
+import { accountStorage as localStorage } from '../../lib/accountStorage.js'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -19,6 +21,15 @@ export default function ReportsPage() {
 
   useEffect(() => {
     loadReports()
+    const refresh = () => loadReports()
+    window.addEventListener('storage', refresh)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('resumemind:workspace-updated', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('resumemind:workspace-updated', refresh)
+    }
   }, [])
 
   const safeArray = (value) => {
@@ -37,6 +48,17 @@ export default function ReportsPage() {
     }
   }
 
+  const textValue = (value) => {
+    if (typeof value === 'string' && value.trim()) return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return textValue(value.name || value.title || value.text || value.value)
+    }
+    return ''
+  }
+
+  const firstText = (...values) => values.map(textValue).find(Boolean) || ''
+
   const loadReports = () => {
     try {
       const analysisHistory = safeParse(
@@ -52,15 +74,15 @@ export default function ReportsPage() {
       const combinedReports = [
         ...safeArray(savedReports),
         ...safeArray(analysisHistory)
-      ]
+      ].filter((report) => report && typeof report === 'object' && !Array.isArray(report) && report.id)
 
       const uniqueReports = combinedReports.filter((report, index, array) => {
         return index === array.findIndex((item) => String(item.id) === String(report.id))
       })
 
       const sortedReports = uniqueReports.sort((a, b) => {
-        const dateA = new Date(a.savedAt || a.createdAt || a?.meta?.createdAt || 0).getTime()
-        const dateB = new Date(b.savedAt || b.createdAt || b?.meta?.createdAt || 0).getTime()
+        const dateA = new Date(a.savedAt || a.createdAt || a?.meta?.createdAt || 0).getTime() || 0
+        const dateB = new Date(b.savedAt || b.createdAt || b?.meta?.createdAt || 0).getTime() || 0
 
         return dateB - dateA
       })
@@ -83,51 +105,54 @@ export default function ReportsPage() {
   }
 
   const getResult = (report) => {
-    return report?.result || report || {}
+    if (report?.result && typeof report.result === 'object' && !Array.isArray(report.result)) {
+      return report.result
+    }
+    return report && typeof report === 'object' && !Array.isArray(report) ? report : {}
   }
 
   const getMeta = (report) => {
-    return report?.meta || {}
+    return report?.meta && typeof report.meta === 'object' && !Array.isArray(report.meta)
+      ? report.meta
+      : {}
   }
 
   const getCompany = (report) => {
     const result = getResult(report)
     const meta = getMeta(report)
 
-    return (
-      meta.company ||
-      result.selectedCompany ||
-      result.company ||
-      'Target Company'
-    )
+    return firstText(
+      meta.company,
+      result.selectedCompany,
+      result.company
+    ) || 'Company not specified'
   }
 
   const getRole = (report) => {
     const result = getResult(report)
     const meta = getMeta(report)
 
-    return (
-      meta.role ||
-      result.selectedRole ||
-      result.role ||
-      'Target Role'
-    )
+    return firstText(
+      meta.role,
+      result.selectedRole,
+      result.role
+    ) || 'Role not specified'
   }
 
   const getFileName = (report) => {
     const result = getResult(report)
     const meta = getMeta(report)
 
-    return (
-      meta.fileName ||
-      result.fileName ||
-      result.resumeName ||
-      'Resume Report'
-    )
+    return firstText(
+      meta.fileName,
+      result.fileName,
+      result.resumeName
+    ) || 'Resume Report'
   }
 
   const getReportDate = (report) => {
-    return report?.savedAt || report?.createdAt || report?.meta?.createdAt || null
+    return [report?.savedAt, report?.createdAt, report?.meta?.createdAt]
+      .find((value) => typeof value === 'string' || typeof value === 'number') || null
   }
 
   const clampScore = (score) => {
@@ -141,15 +166,20 @@ export default function ReportsPage() {
 
   const getReadinessScore = (report) => {
     const result = getResult(report)
+    const scores = [result.atsScore, result.companyMatch, result.projectStrength]
+      .filter((value) =>
+        (typeof value === 'number' && Number.isFinite(value)) ||
+        (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+      )
+      .map(Number)
 
-    const ats = Number(result.atsScore || 0)
-    const company = Number(result.companyMatch || 0)
-    const project = Number(result.projectStrength || 0)
-
-    return clampScore((ats + company + project) / 3)
+    return scores.length
+      ? clampScore(scores.reduce((total, score) => total + score, 0) / scores.length)
+      : null
   }
 
   const getScoreLabel = (score) => {
+    if (score === null) return 'Score unavailable'
     if (score >= 85) return 'Excellent'
     if (score >= 70) return 'Good'
     if (score >= 50) return 'Average'
@@ -159,13 +189,24 @@ export default function ReportsPage() {
   const formatDate = (dateValue) => {
     if (!dateValue) return 'Unknown date'
 
-    return new Date(dateValue).toLocaleString('en-IN', {
+    const date = new Date(dateValue)
+    if (Number.isNaN(date.getTime())) return 'Unknown date'
+
+    return date.toLocaleString('en-IN', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
-    })
+    }) || 'Unknown date'
+  }
+
+  const displayScore = (value) => {
+    const score = (
+      (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+    ) ? clampScore(Number(value)) : null
+    return score === null ? '—' : `${score}%`
   }
 
   const companies = useMemo(() => {
@@ -200,9 +241,9 @@ export default function ReportsPage() {
         ${getFileName(report)}
         ${getCompany(report)}
         ${getRole(report)}
-        ${result.atsScore || ''}
-        ${result.companyMatch || ''}
-        ${result.projectStrength || ''}
+        ${textValue(result.atsScore)}
+        ${textValue(result.companyMatch)}
+        ${textValue(result.projectStrength)}
       `.toLowerCase()
 
       const matchesSearch = searchText.includes(search.toLowerCase())
@@ -218,23 +259,27 @@ export default function ReportsPage() {
   const reportStats = useMemo(() => {
     const totalReports = reports.length
 
-    const bestATS = reports.length
-      ? Math.max(
-          ...reports.map((report) => Number(getResult(report).atsScore || 0))
-        )
-      : 0
-
-    const averageReadiness = reports.length
-      ? clampScore(
-          reports.reduce((total, report) => {
-            return total + getReadinessScore(report)
-          }, 0) / reports.length
-        )
-      : 0
+    const atsScores = reports
+      .map((report) => getResult(report).atsScore)
+      .filter((value) =>
+        (typeof value === 'number' && Number.isFinite(value)) ||
+        (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+      )
+      .map(Number)
+    const readinessScores = reports
+      .map(getReadinessScore)
+      .filter((score) => score !== null)
+    const bestATS = atsScores.length ? clampScore(Math.max(...atsScores)) : null
+    const averageReadiness = readinessScores.length
+      ? clampScore(readinessScores.reduce((total, score) => total + score, 0) / readinessScores.length)
+      : null
 
     const totalMissingSkills = Array.from(
       new Set(
-        reports.flatMap((report) => safeList(getResult(report).missingSkills))
+        reports
+          .flatMap((report) => safeList(getResult(report).missingSkills))
+          .map(textValue)
+          .filter(Boolean)
       )
     ).length
 
@@ -263,6 +308,7 @@ export default function ReportsPage() {
       })
     )
 
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     router.push('/dashboard')
   }
 
@@ -287,6 +333,7 @@ export default function ReportsPage() {
       'resumemind_saved_reports',
       JSON.stringify(updatedSavedReports)
     )
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
 
     const updatedCombinedReports = [
       ...updatedSavedReports,
@@ -368,6 +415,7 @@ export default function ReportsPage() {
       localStorage.removeItem('resumemind_latest_meta')
     }
 
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     showToast('Report deleted successfully')
   }
 
@@ -382,35 +430,35 @@ Company: ${getCompany(report)}
 Role: ${getRole(report)}
 Generated: ${formatDate(getReportDate(report))}
 
-ATS Score: ${result.atsScore || 0}%
-Company Match: ${result.companyMatch || 0}%
-Project Strength: ${result.projectStrength || 0}%
-Readiness Score: ${getReadinessScore(report)}%
+ATS Score: ${displayScore(result.atsScore)}
+Company Match: ${displayScore(result.companyMatch)}
+Project Strength: ${displayScore(result.projectStrength)}
+Readiness Score: ${getReadinessScore(report) ?? 'Not available'}${getReadinessScore(report) !== null ? '%' : ''}
 Hiring Probability: ${result.hiringProbability || 'Not available'}
 
 AI Summary:
-${result.summary || result.aiSummary || 'No AI summary available.'}
+${firstText(result.summary, result.aiSummary) || 'No AI summary available.'}
 
 Score Explanation:
-${result.scoreExplanation || 'No score explanation available.'}
+${textValue(result.scoreExplanation) || 'No score explanation available.'}
 
 Missing Skills:
-${safeList(result.missingSkills).join('\n') || 'No missing skills detected.'}
+${safeList(result.missingSkills).map(textValue).filter(Boolean).join('\n') || 'No missing skills detected.'}
 
 Missing Keywords:
-${safeList(result.missingKeywords).join('\n') || 'No missing keywords detected.'}
+${safeList(result.missingKeywords).map(textValue).filter(Boolean).join('\n') || 'No missing keywords detected.'}
 
 Matched Skills:
-${safeList(result.matchedSkills).join('\n') || 'No matched skills available.'}
+${safeList(result.matchedSkills).map(textValue).filter(Boolean).join('\n') || 'No matched skills available.'}
 
 Strengths:
-${safeList(result.strengths).join('\n') || 'No strengths available.'}
+${safeList(result.strengths).map(textValue).filter(Boolean).join('\n') || 'No strengths available.'}
 
 Weaknesses:
-${safeList(result.weaknesses).join('\n') || 'No weaknesses available.'}
+${safeList(result.weaknesses).map(textValue).filter(Boolean).join('\n') || 'No weaknesses available.'}
 
 AI Suggestions:
-${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggestions available.'}
+${safeList(result.suggestions || result.aiSuggestions).map(textValue).filter(Boolean).join('\n') || 'No suggestions available.'}
 `
 
     const blob = new Blob([content.trim()], {
@@ -442,17 +490,18 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
     localStorage.removeItem('resumemind_latest_meta')
 
     setReports([])
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
     showToast('All reports cleared successfully')
   }
 
   return (
     <AuthGuard>
-      <main className="page">
+      <main className="reports-page">
         <div className="glow one"></div>
         <div className="glow two"></div>
         <div className="glow three"></div>
 
-        <div className="container">
+        <div className="reports-shell">
           <Navbar />
 
           {toast ? (
@@ -461,7 +510,7 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
             </div>
           ) : null}
 
-          <section className="workspace-hero">
+          <section className="reports-hero">
             <div>
               <span className="eyebrow">
                 Report Workspace
@@ -477,15 +526,15 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
               </p>
             </div>
 
-            <div className="hero-actions">
-              <Link href="/dashboard" className="button">
+            <div className="reports-hero-actions">
+              <Link href="/dashboard" className="reports-button">
                 Analyze Resume
               </Link>
 
               {reports.length > 0 ? (
                 <button
                   type="button"
-                  className="button secondary-btn"
+                  className="reports-button reports-button-secondary"
                   onClick={clearAllReports}
                 >
                   Clear All
@@ -495,47 +544,48 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
           </section>
 
           {loading ? (
-            <section className="dashboard-skeleton-grid">
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
-              <div className="skeleton-card"></div>
+            <section className="reports-skeleton-grid">
+              <div className="reports-skeleton-card"></div>
+              <div className="reports-skeleton-card"></div>
+              <div className="reports-skeleton-card"></div>
+              <div className="reports-skeleton-card"></div>
             </section>
           ) : (
             <>
-              <section className="workspace-stats-grid">
-                <div className="card workspace-stat-card">
+              <section className="reports-stats-grid">
+                <div className="reports-stat-card">
                   <span>📊</span>
                   <p>Total Reports</p>
                   <h3>{reportStats.totalReports}</h3>
                 </div>
 
-                <div className="card workspace-stat-card">
+                <div className="reports-stat-card">
                   <span>🏆</span>
                   <p>Best ATS Score</p>
-                  <h3>{reportStats.bestATS}%</h3>
+                  <h3>{reportStats.bestATS === null ? '—' : `${reportStats.bestATS}%`}</h3>
                 </div>
 
-                <div className="card workspace-stat-card">
+                <div className="reports-stat-card">
                   <span>🎯</span>
                   <p>Avg Readiness</p>
-                  <h3>{reportStats.averageReadiness}%</h3>
+                  <h3>{reportStats.averageReadiness === null ? '—' : `${reportStats.averageReadiness}%`}</h3>
                 </div>
 
-                <div className="card workspace-stat-card">
+                <div className="reports-stat-card">
                   <span>🧩</span>
                   <p>Unique Missing Skills</p>
                   <h3>{reportStats.totalMissingSkills}</h3>
                 </div>
               </section>
 
-              <section className="workspace-toolbar card report-toolbar">
-                <div className="toolbar-search">
-                  <label>
+              <section className="reports-toolbar">
+                <div className="reports-search">
+                  <label htmlFor="reports-search">
                     Search reports
                   </label>
 
                   <input
+                    id="reports-search"
                     type="text"
                     placeholder="Search by file, company, role, or score..."
                     value={search}
@@ -543,12 +593,13 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
                   />
                 </div>
 
-                <div className="toolbar-filter">
-                  <label>
+                <div className="reports-filter">
+                  <label htmlFor="reports-company-filter">
                     Company
                   </label>
 
                   <select
+                    id="reports-company-filter"
                     value={filterCompany}
                     onChange={(event) => setFilterCompany(event.target.value)}
                   >
@@ -560,12 +611,13 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
                   </select>
                 </div>
 
-                <div className="toolbar-filter">
-                  <label>
+                <div className="reports-filter">
+                  <label htmlFor="reports-role-filter">
                     Role
                   </label>
 
                   <select
+                    id="reports-role-filter"
                     value={filterRole}
                     onChange={(event) => setFilterRole(event.target.value)}
                   >
@@ -579,16 +631,16 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
               </section>
 
               {filteredReports.length > 0 ? (
-                <section className="report-manager-grid">
+                <section className="reports-grid">
                   {filteredReports.map((report) => {
                     const result = getResult(report)
                     const readiness = getReadinessScore(report)
 
                     return (
-                      <article className="card report-manager-card" key={report.id}>
+                      <article className="report-card" key={report.id}>
                         <div className="report-card-top">
                           <div>
-                            <span className="template-tag">
+                            <span className="report-status">
                               {getScoreLabel(readiness)}
                             </span>
 
@@ -601,53 +653,53 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
                             </p>
                           </div>
 
-                          <div className="mini-score-circle">
-                            {readiness}%
+                          <div className="report-readiness">
+                            {readiness === null ? '—' : `${readiness}%`}
                           </div>
                         </div>
 
                         <div className="report-score-row">
                           <div>
                             <span>ATS</span>
-                            <strong>{result.atsScore || 0}%</strong>
+                            <strong>{displayScore(result.atsScore)}</strong>
                           </div>
 
                           <div>
                             <span>Company</span>
-                            <strong>{result.companyMatch || 0}%</strong>
+                            <strong>{displayScore(result.companyMatch)}</strong>
                           </div>
 
                           <div>
                             <span>Project</span>
-                            <strong>{result.projectStrength || 0}%</strong>
+                            <strong>{displayScore(result.projectStrength)}</strong>
                           </div>
                         </div>
 
-                        <p className="workspace-preview">
-                          {result.summary ||
-                            result.aiSummary ||
-                            result.scoreExplanation ||
+                        <p className="report-preview">
+                          {firstText(result.summary, result.aiSummary, result.scoreExplanation) ||
                             'No summary available for this report.'}
                         </p>
 
-                        <div className="workspace-meta">
+                        <div className="report-meta">
                           <span>
                             Generated: {formatDate(getReportDate(report))}
                           </span>
                         </div>
 
-                        <div className="workspace-tags">
+                        <div className="report-tags">
                           {safeList(result.missingSkills)
+                            .map(textValue)
+                            .filter(Boolean)
                             .slice(0, 6)
                             .map((skill, index) => (
-                              <span key={`${typeof skill === 'string' ? skill : skill?.name}-${index}`}>
-                                {typeof skill === 'string' ? skill : skill?.name}
+                              <span key={`${skill}-${index}`}>
+                                {skill}
                               </span>
                             ))}
                         </div>
 
-                        <div className="workspace-actions">
-                          <Link href={`/report/${report.id}`}>
+                        <div className="report-actions">
+                          <Link href={`/report/${encodeURIComponent(String(report.id))}`}>
                             View Report
                           </Link>
 
@@ -674,7 +726,7 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
 
                           <button
                             type="button"
-                            className="danger-btn"
+                            className="reports-danger"
                             onClick={() => deleteReport(report.id)}
                           >
                             Delete
@@ -685,7 +737,7 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
                   })}
                 </section>
               ) : (
-                <section className="premium-empty-state card">
+                <section className="reports-empty">
                   <span>📊</span>
 
                   <h2>
@@ -697,12 +749,12 @@ ${safeList(result.suggestions || result.aiSuggestions).join('\n') || 'No suggest
                     skill gaps, and AI suggestions will appear here as professional reports.
                   </p>
 
-                  <div className="empty-state-actions">
-                    <Link href="/dashboard" className="button">
+                  <div className="reports-empty-actions">
+                    <Link href="/dashboard" className="reports-button">
                       Analyze Resume
                     </Link>
 
-                    <Link href="/history" className="button secondary-btn">
+                    <Link href="/report/history" className="reports-button reports-button-secondary">
                       View History
                     </Link>
                   </div>

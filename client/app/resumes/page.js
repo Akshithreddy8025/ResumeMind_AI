@@ -1,189 +1,383 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+
+import { accountStorage as localStorage } from '../../lib/accountStorage.js'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import {
+  FiAlertTriangle,
+  FiBarChart2,
+  FiCheckCircle,
+  FiCopy,
+  FiDownload,
+  FiEye,
+  FiFileText,
+  FiMoreVertical,
+  FiPlusCircle,
+  FiTrash2,
+  FiUpload,
+  FiX
+} from 'react-icons/fi'
+
 import Navbar from '../../components/Navbar'
 import AuthGuard from '../../components/AuthGuard'
+import UploadBox from '../../components/UploadBox'
 
-import '../styles/resumes.css'
+const EMPTY_ARRAY = []
 
-export default function Resumes() {
-  const [resumes, setResumes] = useState([])
-  const [search, setSearch] = useState('')
-  const [filterRole, setFilterRole] = useState('All')
-  const [toast, setToast] = useState(null)
+function safeArray(value) {
+  return Array.isArray(value) ? value : EMPTY_ARRAY
+}
 
-  useEffect(() => {
-    loadResumes()
-  }, [])
-
-  const safeArray = (value) => {
-    return Array.isArray(value) ? value : []
+function safeParse(value, fallback = EMPTY_ARRAY) {
+  try {
+    const parsed = JSON.parse(value)
+    return parsed ?? fallback
+  } catch {
+    return fallback
   }
+}
+
+function getDateValue(resume) {
+  return resume?.updatedAt || resume?.createdAt || 0
+}
+
+function getResumeTitle(resume) {
+  return (
+    resume?.title ||
+    resume?.resumeTitle ||
+    resume?.name ||
+    'Improved Resume'
+  )
+}
+
+function getResumeRole(resume) {
+  return (
+    resume?.targetRole ||
+    resume?.role ||
+    resume?.selectedRole ||
+    'Target Role'
+  )
+}
+
+function getResumeCompany(resume) {
+  return (
+    resume?.targetCompany ||
+    resume?.company ||
+    resume?.selectedCompany ||
+    'Target Company'
+  )
+}
+
+function getResumeSkills(resume) {
+  if (Array.isArray(resume?.skills)) return resume.skills.filter(Boolean)
+  if (Array.isArray(resume?.detectedSkills)) return resume.detectedSkills.filter(Boolean)
+
+  if (typeof resume?.skills === 'string') {
+    return resume.skills
+      .split(',')
+      .map((skill) => skill.trim())
+      .filter(Boolean)
+  }
+
+  return []
+}
+
+function getResumeSummary(resume) {
+  return (
+    resume?.summary ||
+    resume?.profileSummary ||
+    resume?.aiSummary ||
+    resume?.resumeText?.slice(0, 180) ||
+    'No summary available yet.'
+  )
+}
+
+function getScoreFromResume(resume) {
+  const candidates = [
+    resume?.atsScore,
+    resume?.score,
+    resume?.overallScore,
+    resume?.analysis?.atsScore,
+    resume?.analysis?.score,
+    resume?.result?.atsScore,
+    resume?.result?.score
+  ]
+
+  for (const candidate of candidates) {
+    const number = Number(candidate)
+    if (Number.isFinite(number) && number > 0) {
+      return Math.max(0, Math.min(100, Math.round(number)))
+    }
+  }
+
+  return null
+}
+
+function getCompletion(resume) {
+  const fields = [
+    resume?.title || resume?.resumeTitle || resume?.name,
+    resume?.targetRole || resume?.role || resume?.selectedRole,
+    resume?.targetCompany || resume?.company || resume?.selectedCompany,
+    resume?.summary || resume?.profileSummary || resume?.aiSummary,
+    getResumeSkills(resume).length,
+    resume?.experience || resume?.workExperience,
+    resume?.projects || resume?.projectDetails,
+    resume?.education
+  ]
+
+  const completed = fields.filter((value) => {
+    if (typeof value === 'number') return value > 0
+    return String(value || '').trim().length > 0
+  }).length
+
+  return Math.round((completed / fields.length) * 100)
+}
+
+function formatDate(value) {
+  if (!value) return 'Unknown date'
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Unknown date'
+
+  return date.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  })
+}
+
+function relativeUpdated(value) {
+  if (!value) return 'Updated recently'
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Updated recently'
+
+  const diff = Date.now() - date.getTime()
+  const hours = Math.floor(diff / (1000 * 60 * 60))
+  const days = Math.floor(hours / 24)
+
+  if (hours < 1) return 'Updated just now'
+  if (hours < 24) return `Updated ${hours}h ago`
+  if (days === 1) return 'Updated yesterday'
+  if (days < 30) return `Updated ${days}d ago`
+
+  return `Updated ${formatDate(value)}`
+}
+
+function getScoreState(score) {
+  if (score === null) {
+    return {
+      label: 'Not analyzed',
+      icon: FiBarChart2,
+      tone: 'neutral'
+    }
+  }
+
+  if (score >= 85) {
+    return {
+      label: 'ATS Score Excellent',
+      icon: FiCheckCircle,
+      tone: 'success'
+    }
+  }
+
+  if (score >= 60) {
+    return {
+      label: 'Needs Optimization',
+      icon: FiAlertTriangle,
+      tone: 'warning'
+    }
+  }
+
+  return {
+    label: 'Needs Attention',
+    icon: FiAlertTriangle,
+    tone: 'danger'
+  }
+}
+
+function ScoreGauge({ score }) {
+  const value = score ?? 0
+  const circumference = 2 * Math.PI * 15.9155
+  const dash = (value / 100) * circumference
+
+  return (
+    <div className={`resume-score-gauge ${score === null ? 'is-empty' : ''}`}>
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle
+          className="resume-gauge-track"
+          cx="18"
+          cy="18"
+          r="15.9155"
+          fill="none"
+          strokeWidth="3"
+        />
+        <circle
+          className="resume-gauge-value"
+          cx="18"
+          cy="18"
+          r="15.9155"
+          fill="none"
+          strokeWidth="3"
+          strokeDasharray={`${dash} ${circumference}`}
+        />
+      </svg>
+      <span>{score === null ? '—' : score}</span>
+    </div>
+  )
+}
+
+export default function ResumesPage() {
+  const router = useRouter()
+  const [resumes, setResumes] = useState([])
+  const [analysisHistory, setAnalysisHistory] = useState([])
+  const [openMenu, setOpenMenu] = useState(null)
+  const [showUpload, setShowUpload] = useState(false)
+  const [toast, setToast] = useState(null)
+  const [analysisMeta, setAnalysisMeta] = useState({
+    company: '',
+    role: '',
+    jobDescription: ''
+  })
 
   const loadResumes = () => {
     try {
-      const createdResumes = JSON.parse(
-        localStorage.getItem('resumemind_created_resumes') || '[]'
+      const saved = safeArray(
+        safeParse(localStorage.getItem('resumemind_saved_resumes') || '[]')
+      )
+      const created = safeArray(
+        safeParse(localStorage.getItem('resumemind_created_resumes') || '[]')
       )
 
-      const savedResumes = JSON.parse(
-        localStorage.getItem('resumemind_saved_resumes') || '[]'
-      )
-
-      const combined = [
-        ...safeArray(createdResumes),
-        ...safeArray(savedResumes)
-      ]
-
-      const unique = combined.filter((resume, index, array) => {
-        return index === array.findIndex((item) => item.id === resume.id)
+      const unique = [...saved, ...created].filter((resume, index, all) => {
+        const id = resume?.id || `${getResumeTitle(resume)}-${index}`
+        return index === all.findIndex((item, itemIndex) => {
+          const itemId = item?.id || `${getResumeTitle(item)}-${itemIndex}`
+          return itemId === id
+        })
       })
 
-      const sorted = unique.sort((a, b) => {
-        const dateA = new Date(a.updatedAt || a.createdAt || 0).getTime()
-        const dateB = new Date(b.updatedAt || b.createdAt || 0).getTime()
-
-        return dateB - dateA
+      unique.sort((a, b) => {
+        return new Date(getDateValue(b)).getTime() - new Date(getDateValue(a)).getTime()
       })
 
-      setResumes(sorted)
+      setResumes(unique)
     } catch (error) {
       console.error('Failed to load resumes:', error)
       setResumes([])
     }
   }
 
+  useEffect(() => {
+    loadResumes()
+    loadAnalysisHistory()
+
+    const sync = () => {
+      loadResumes()
+      loadAnalysisHistory()
+    }
+    window.addEventListener('storage', sync)
+    window.addEventListener('focus', sync)
+
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('focus', sync)
+    }
+  }, [])
+
+  const loadAnalysisHistory = () => {
+    try {
+      const history = safeArray(
+        safeParse(localStorage.getItem('resumemind_analysis_history') || '[]')
+      )
+      setAnalysisHistory(history)
+    } catch (error) {
+      console.error('Failed to load analysis history:', error)
+      setAnalysisHistory([])
+    }
+  }
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
-
-    setTimeout(() => {
-      setToast(null)
-    }, 2500)
+    window.setTimeout(() => setToast(null), 2400)
   }
 
-  const saveToStorage = (updatedResumes) => {
-    localStorage.setItem(
-      'resumemind_saved_resumes',
-      JSON.stringify(updatedResumes)
-    )
+  const reports = analysisHistory
 
-    localStorage.setItem(
-      'resumemind_created_resumes',
-      JSON.stringify(updatedResumes)
-    )
+  const getResumeScore = (resume) => {
+    const direct = getScoreFromResume(resume)
+    if (direct !== null) return direct
 
-    setResumes(updatedResumes)
-  }
+    const title = getResumeTitle(resume).toLowerCase()
+    const role = getResumeRole(resume).toLowerCase()
+    const company = getResumeCompany(resume).toLowerCase()
 
-  const formatDate = (dateValue) => {
-    if (!dateValue) return 'Unknown date'
+    const matchingReport = reports.find((report) => {
+      const result = report?.result || report || {}
+      const meta = report?.meta || {}
+      const reportTitle = String(
+        meta.fileName || result.fileName || result.title || ''
+      ).toLowerCase()
+      const reportRole = String(
+        meta.role || result.role || result.selectedRole || ''
+      ).toLowerCase()
+      const reportCompany = String(
+        meta.company || result.company || result.selectedCompany || ''
+      ).toLowerCase()
 
-    return new Date(dateValue).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
+      return (
+        (reportTitle && (reportTitle === title || reportTitle.includes(title) || title.includes(reportTitle))) ||
+        (reportRole === role && reportCompany === company)
+      )
     })
+
+    if (!matchingReport) return null
+    return getScoreFromResume(matchingReport?.result || matchingReport)
   }
 
-  const getResumeTitle = (resume) => {
-    return (
-      resume.title ||
-      resume.resumeTitle ||
-      resume.name ||
-      'Improved Resume'
-    )
+  const persistResumes = (nextResumes) => {
+    localStorage.setItem('resumemind_saved_resumes', JSON.stringify(nextResumes))
+    localStorage.setItem('resumemind_created_resumes', JSON.stringify(nextResumes))
+    setResumes(nextResumes)
+    window.dispatchEvent(new Event('resumemind:workspace-updated'))
   }
 
-  const getResumeRole = (resume) => {
-    return (
-      resume.role ||
-      resume.targetRole ||
-      resume.selectedRole ||
-      'Target Role'
-    )
-  }
-
-  const getResumeCompany = (resume) => {
-    return (
-      resume.company ||
-      resume.targetCompany ||
-      resume.selectedCompany ||
-      'Target Company'
-    )
-  }
-
-  const getResumeSummary = (resume) => {
-    return (
-      resume.summary ||
-      resume.profileSummary ||
-      resume.resumeText?.slice(0, 180) ||
-      'No summary available yet.'
-    )
-  }
-
-  const getResumeSkills = (resume) => {
-    if (Array.isArray(resume.skills)) {
-      return resume.skills
-    }
-
-    if (Array.isArray(resume.detectedSkills)) {
-      return resume.detectedSkills
-    }
-
-    if (typeof resume.skills === 'string') {
-      return resume.skills
-        .split(',')
-        .map((skill) => skill.trim())
-        .filter(Boolean)
-    }
-
-    return []
-  }
-
-  const openInEditor = (resume) => {
-    localStorage.setItem(
-      'resumemind_editor_resume',
-      JSON.stringify(resume)
-    )
-
-    window.location.href = '/editor'
-  }
-
-  const viewResume = (resume) => {
-    localStorage.setItem(
-      'resumemind_selected_resume',
-      JSON.stringify(resume)
-    )
-
-    openInEditor(resume)
+  const openEditor = (resume) => {
+    localStorage.setItem('resumemind_selected_resume', JSON.stringify(resume))
+    localStorage.setItem('resumemind_editor_resume', JSON.stringify(resume))
+    router.push(`/resumes/${encodeURIComponent(String(resume.id))}/edit`)
   }
 
   const duplicateResume = (resume) => {
-    const duplicatedResume = {
+    const now = new Date().toISOString()
+    const copy = {
       ...resume,
       id: `resume_${Date.now()}`,
       title: `${getResumeTitle(resume)} Copy`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: now,
+      updatedAt: now
     }
 
-    const updatedResumes = [duplicatedResume, ...resumes]
-
-    saveToStorage(updatedResumes)
+    persistResumes([copy, ...resumes])
+    setOpenMenu(null)
     showToast('Resume duplicated successfully')
   }
 
-  const deleteResume = (id) => {
-    const updatedResumes = resumes.filter((resume) => resume.id !== id)
+  const deleteResume = (resume) => {
+    const title = getResumeTitle(resume)
+    const confirmed = window.confirm(`Delete “${title}”? This action cannot be undone.`)
+    if (!confirmed) return
 
-    saveToStorage(updatedResumes)
+    const next = resumes.filter((item) => item.id !== resume.id)
+    persistResumes(next)
+    setOpenMenu(null)
     showToast('Resume deleted successfully')
   }
 
   const downloadResume = (resume) => {
     const skills = getResumeSkills(resume)
-
     const content = `
 ${getResumeTitle(resume)}
 
@@ -196,7 +390,7 @@ SUMMARY
 ${getResumeSummary(resume)}
 
 SKILLS
-${skills.length > 0 ? skills.join(', ') : 'No skills added.'}
+${skills.length ? skills.join(', ') : 'No skills added.'}
 
 EXPERIENCE
 ${resume.experience || resume.workExperience || 'No experience added.'}
@@ -204,274 +398,279 @@ ${resume.experience || resume.workExperience || 'No experience added.'}
 PROJECTS
 ${resume.projects || resume.projectDetails || 'No projects added.'}
 
+EDUCATION
+${resume.education || 'No education added.'}
+
+CERTIFICATIONS
+${resume.certifications || 'No certifications added.'}
+
+ACHIEVEMENTS
+${resume.achievements || 'No achievements added.'}
+
 RESUME TEXT
 ${resume.resumeText || resume.fullResume || 'No resume text available.'}
 `
 
-    const blob = new Blob([content.trim()], {
-      type: 'text/plain;charset=utf-8'
-    })
-
+    const blob = new Blob([content.trim()], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
-
     link.href = url
-    link.download = `${getResumeTitle(resume).replace(/[^a-z0-9]/gi, '-')}.txt`
+    link.download = `${getResumeTitle(resume).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'resume'}.txt`
+    document.body.appendChild(link)
     link.click()
-
+    link.remove()
     URL.revokeObjectURL(url)
 
     showToast('Resume downloaded successfully')
   }
 
-  const roles = useMemo(() => {
-    const uniqueRoles = Array.from(
-      new Set(
-        resumes
-          .map((resume) => getResumeRole(resume))
-          .filter(Boolean)
-      )
-    )
-
-    return ['All', ...uniqueRoles]
-  }, [resumes])
-
-  const filteredResumes = useMemo(() => {
-    return resumes.filter((resume) => {
-      const title = getResumeTitle(resume)
-      const role = getResumeRole(resume)
-      const company = getResumeCompany(resume)
-
-      const searchText = `${title} ${role} ${company}`.toLowerCase()
-
-      const matchesSearch = searchText.includes(search.toLowerCase())
-      const matchesRole = filterRole === 'All' || role === filterRole
-
-      return matchesSearch && matchesRole
-    })
-  }, [resumes, search, filterRole])
+  const handleAnalyze = (resume) => {
+    localStorage.setItem('resumemind_selected_resume', JSON.stringify(resume))
+    setOpenMenu(null)
+    setShowUpload(true)
+  }
 
   return (
     <AuthGuard>
-      <main className="page">
-        <div className="glow one"></div>
-        <div className="glow two"></div>
-        <div className="glow three"></div>
+      <div className="resumes-page">
+        <Navbar />
 
-        <div className="container">
-          <Navbar />
+        {toast ? (
+          <div className={`resumes-toast ${toast.type}`} role="status">
+            {toast.message}
+          </div>
+        ) : null}
 
-          {toast ? (
-            <div className={`toast ${toast.type}`}>
-              {toast.message}
-            </div>
-          ) : null}
-
-          <section className="workspace-hero">
+        <main className="resumes-main">
+          <header className="resumes-header">
             <div>
-              <span className="eyebrow">
-                Resume Workspace
-              </span>
-
-              <h1>
-                Created Resumes
-              </h1>
-
-              <p>
-                View, edit, duplicate, download, and manage improved resumes generated from your resume analysis.
-              </p>
+              <h1>My Resumes</h1>
+              <p>Manage and analyze your tailored resumes.</p>
             </div>
 
-            <div className="hero-actions">
-              <Link href="/dashboard" className="button secondary-btn">
-                Analyze Resume
-              </Link>
+            <div className="resumes-header-actions">
+              <button
+                type="button"
+                className="resumes-btn resumes-btn-secondary"
+                onClick={() => setShowUpload(true)}
+              >
+                <FiUpload aria-hidden="true" />
+                Upload Resume
+              </button>
 
-              <Link href="/editor" className="button">
+              <Link href="/editor" className="resumes-btn resumes-btn-primary">
+                <FiPlusCircle aria-hidden="true" />
                 Create Resume
               </Link>
+
+              <Link href="/editor?mode=wizard" className="resumes-btn resumes-btn-secondary">
+                Build with AI
+              </Link>
             </div>
-          </section>
+          </header>
 
-          <section className="workspace-toolbar card">
-            <div className="toolbar-search">
-              <label>
-                Search resumes
-              </label>
+          {resumes.length > 0 ? (
+            <section className="resumes-grid" aria-label="Saved resumes">
+              {resumes.map((resume) => {
+                const score = getResumeScore(resume)
+                const state = getScoreState(score)
+                const StateIcon = state.icon
+                const completion = getCompletion(resume)
+                const skills = getResumeSkills(resume)
 
-              <input
-                type="text"
-                placeholder="Search by title, company, or role..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="workspace-overview">
+                return (
+                  <article
+                    className={`resume-card ${score !== null && score >= 85 ? 'resume-card-highlight' : ''}`}
+                    key={resume.id || getResumeTitle(resume)}
+                  >
+                    {score !== null && score >= 85 ? (
+                      <span className="resume-card-accent" aria-hidden="true" />
+                    ) : null}
 
-  <div className="overview-card">
-    <span>Total Resumes</span>
-    <strong>{resumes.length}</strong>
-  </div>
+                    <div className="resume-card-top">
+                      <div className="resume-card-title-wrap">
+                        <h2>{getResumeTitle(resume)}</h2>
+                        <p>Target: {getResumeCompany(resume)} / {getResumeRole(resume)}</p>
+                      </div>
 
-  <div className="overview-card">
-    <span>ATS Optimized</span>
-    <strong>92%</strong>
-  </div>
+                      <div className="resume-menu-wrap">
+                        <button
+                          type="button"
+                          className="resume-icon-button"
+                          aria-label={`More actions for ${getResumeTitle(resume)}`}
+                          aria-expanded={openMenu === resume.id}
+                          onClick={() => setOpenMenu(openMenu === resume.id ? null : resume.id)}
+                        >
+                          <FiMoreVertical aria-hidden="true" />
+                        </button>
 
-  <div className="overview-card">
-    <span>Roles Targeted</span>
-    <strong>{roles.length - 1}</strong>
-  </div>
-
-</div>
-            <div className="toolbar-filter">
-              <label>
-                Filter by role
-              </label>
-
-              <select
-                value={filterRole}
-                onChange={(event) => setFilterRole(event.target.value)}
-              >
-                {roles.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </section>
-
-          <section className="workspace-stats-grid">
-            <div className="card workspace-stat-card">
-              <span>📄</span>
-              <p>Total Resumes</p>
-              <h3>{resumes.length}</h3>
-            </div>
-
-            <div className="card workspace-stat-card">
-              <span>🎯</span>
-              <p>Roles Covered</p>
-              <h3>{roles.length - 1}</h3>
-            </div>
-
-            <div className="card workspace-stat-card">
-              <span>🧠</span>
-              <p>Editable Drafts</p>
-              <h3>{resumes.length}</h3>
-            </div>
-          </section>
-
-          {filteredResumes.length > 0 ? (
-            <section className="workspace-grid">
-              {filteredResumes.map((resume) => (
-                <article className="card workspace-card" key={resume.id}>
-                  <div className="workspace-card-top">
-                    <span className="workspace-icon">
-                      📄
-                    </span>
-
-                    <div>
-                      <h3>
-                        {getResumeTitle(resume)}
-                      </h3>
-
-                      <p>
-                        {getResumeCompany(resume)} • {getResumeRole(resume)}
-                      </p>
+                        {openMenu === resume.id ? (
+                          <div className="resume-menu">
+                            <button type="button" onClick={() => openEditor(resume)}>
+                              <FiEye /> Open editor
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/resumes/${encodeURIComponent(String(resume.id))}/preview`)}
+                            >
+                              <FiFileText /> Preview
+                            </button>
+                            <button type="button" onClick={() => duplicateResume(resume)}>
+                              <FiCopy /> Duplicate
+                            </button>
+                            <button type="button" onClick={() => downloadResume(resume)}>
+                              <FiDownload /> Download
+                            </button>
+                            <button type="button" className="danger" onClick={() => deleteResume(resume)}>
+                              <FiTrash2 /> Delete
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="workspace-meta">
-                    <span>
-                      Created: {formatDate(resume.createdAt)}
-                    </span>
+                    <div className="resume-score-row">
+                      <ScoreGauge score={score} />
 
-                    <span>
-                      Updated: {formatDate(resume.updatedAt)}
-                    </span>
-                  </div>
+                      <div className="resume-score-copy">
+                        <div className={`resume-status ${state.tone}`}>
+                          <StateIcon aria-hidden="true" />
+                          <span>{state.label}</span>
+                        </div>
+                        <p>
+                          {completion}% Completion <span>•</span> {relativeUpdated(getDateValue(resume))}
+                        </p>
+                      </div>
+                    </div>
 
-                  <p className="workspace-preview">
-                    {getResumeSummary(resume)}
-                  </p>
+                    {skills.length > 0 ? (
+                      <div className="resume-card-skills" aria-label="Resume skills">
+                        {skills.slice(0, 4).map((skill, index) => (
+                          <span key={`${skill}-${index}`}>{skill}</span>
+                        ))}
+                        {skills.length > 4 ? <span>+{skills.length - 4}</span> : null}
+                      </div>
+                    ) : null}
 
-                  <div className="workspace-tags">
-                    {getResumeSkills(resume)
-                      .slice(0, 6)
-                      .map((skill, index) => (
-                        <span key={`${skill}-${index}`}>
-                          {skill}
-                        </span>
-                      ))}
-                  </div>
+                    <div className="resume-card-actions">
+                      <button type="button" onClick={() => openEditor(resume)}>
+                        <FiEye aria-hidden="true" />
+                        <span>Open</span>
+                      </button>
+                      <button type="button" className="analyze-action" onClick={() => handleAnalyze(resume)}>
+                        <FiBarChart2 aria-hidden="true" />
+                        <span>Analyze</span>
+                      </button>
+                      <button type="button" onClick={() => downloadResume(resume)}>
+                        <FiDownload aria-hidden="true" />
+                        <span>Download</span>
+                      </button>
+                      <button type="button" className="delete-action" onClick={() => deleteResume(resume)}>
+                        <FiTrash2 aria-hidden="true" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
 
-                  <div className="workspace-actions">
-                    <button
-                      type="button"
-                      onClick={() => viewResume(resume)}
-                    >
-                      View Resume
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openInEditor(resume)}
-                    >
-                      Open Editor
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => duplicateResume(resume)}
-                    >
-                      Duplicate
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => downloadResume(resume)}
-                    >
-                      Download
-                    </button>
-
-                    <button
-                      type="button"
-                      className="danger-btn"
-                      onClick={() => deleteResume(resume.id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </article>
-              ))}
+              <button
+                type="button"
+                className="create-resume-card"
+                onClick={() => router.push('/editor')}
+              >
+                <span className="create-resume-icon">
+                  <FiPlusCircle aria-hidden="true" />
+                </span>
+                <strong>Create New Resume</strong>
+                <span>Start from scratch or import your LinkedIn profile.</span>
+              </button>
             </section>
           ) : (
-            <section className="premium-empty-state card">
-              <span>📄</span>
-
-              <h2>
-                No created resumes yet
-              </h2>
-
-              <p>
-                Analyze your resume and use the Resume Builder to create improved resumes.
-                Your saved resume versions will appear here.
-              </p>
-
-              <div className="empty-state-actions">
-                <Link href="/dashboard" className="button">
-                  Analyze Resume
-                </Link>
-
-                <Link href="/editor" className="button secondary-btn">
-                  Create Resume
+            <section className="resumes-empty">
+              <div className="resumes-empty-icon">
+                <FiFileText aria-hidden="true" />
+              </div>
+              <h2>No resumes yet</h2>
+              <p>Upload a resume for AI analysis or create an ATS-friendly resume from scratch.</p>
+              <div className="resumes-empty-actions">
+                <button type="button" className="resumes-btn resumes-btn-secondary" onClick={() => setShowUpload(true)}>
+                  <FiUpload /> Upload Resume
+                </button>
+                <Link href="/editor" className="resumes-btn resumes-btn-primary">
+                  <FiPlusCircle /> Create Resume
                 </Link>
               </div>
             </section>
           )}
-        </div>
-      </main>
+        </main>
+
+        <footer className="resumes-footer">
+          <div className="resumes-footer-inner">
+            <div className="resumes-footer-brand">
+              <strong>ResumeMind AI</strong>
+              <span>© 2024 ResumeMind AI. All rights reserved.</span>
+            </div>
+
+            <div>
+              <Link href="/dashboard">Dashboard</Link>
+              <Link href="/templates">Templates</Link>
+              <Link href="/company-match">Match</Link>
+            </div>
+            <div>
+              <Link href="/report">Reports</Link>
+              <Link href="/report/history">History</Link>
+              <Link href="/skills">Skills</Link>
+            </div>
+            <div>
+              <Link href="/roadmap">Roadmap</Link>
+              <Link href="/profile">Profile</Link>
+              <Link href="/settings">Settings</Link>
+            </div>
+            <div>
+              <Link href="/">About</Link>
+              <Link href="/">Privacy</Link>
+              <Link href="/">Terms</Link>
+            </div>
+          </div>
+        </footer>
+
+        {showUpload ? (
+          <div
+            className="resumes-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowUpload(false)
+            }}
+          >
+            <div className="resumes-upload-modal" role="dialog" aria-modal="true" aria-labelledby="resumes-upload-title">
+              <div className="resumes-upload-modal-head">
+                <div>
+                  <span>Resume Analysis</span>
+                  <h2 id="resumes-upload-title">Upload & Analyze Resume</h2>
+                  <p>Upload a PDF and choose the target company and role for your AI analysis.</p>
+                </div>
+                <button type="button" className="resume-icon-button" aria-label="Close upload dialog" onClick={() => setShowUpload(false)}>
+                  <FiX />
+                </button>
+              </div>
+
+              <div className="resumes-upload-modal-body">
+                <UploadBox
+                  setResult={() => {}}
+                  setAnalysisMeta={setAnalysisMeta}
+                  analysisMeta={analysisMeta}
+                  onAnalysisComplete={(report) => {
+                    setShowUpload(false)
+                    loadResumes()
+                    if (report?.id) router.push(`/report/${report.id}`)
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </AuthGuard>
   )
 }

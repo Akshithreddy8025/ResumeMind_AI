@@ -1,0 +1,15 @@
+warning: in the working copy of 'client/app/dashboard/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/editor/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/history/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/profile/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/report/[id]/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/report/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/resumes/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/settings/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/signup/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/skills/page.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/app/styles/settings.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/components/ResumeBuilderWizard.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/components/UploadBox.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/package-lock.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'client/package.json', LF will be replaced by CRLF the next time Git touches it

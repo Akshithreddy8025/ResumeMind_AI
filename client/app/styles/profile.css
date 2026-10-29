@@ -10,6 +10,8 @@
 
   gap: 32px;
 
+  margin-top: 122px;
+
   animation:
     fadeUp .8s ease;
 }
@@ -383,21 +385,73 @@
 
 .profile-sidebar-card button {
   width: 100%;
+  min-height: 48px;
   text-align: left;
-  padding: 14px 18px;
+  padding: 13px 16px;
+  border: 1px solid rgba(148, 163, 184, .14);
   border-radius: 14px;
+  background: rgba(8, 13, 31, .82);
   color: var(--text-secondary);
-  transition: .3s ease;
+  font: inherit;
+  cursor: pointer;
+  transition: color .2s ease, background .2s ease, border-color .2s ease, transform .2s ease;
 }
 
 .profile-sidebar-card button:hover {
-  background: rgba(255,255,255,.04);
+  border-color: rgba(139, 92, 246, .38);
+  background: rgba(139, 92, 246, .12);
+  color: var(--text-primary);
+  transform: translateX(2px);
 }
 
 .profile-sidebar-card button.active {
-  background: rgba(168,85,247,.12);
-  border: 1px solid rgba(168,85,247,.25);
-  color: white;
+  border-color: rgba(168,85,247,.45);
+  background: linear-gradient(135deg, rgba(59,130,246,.18), rgba(168,85,247,.18));
+  color: #fff;
+  box-shadow: inset 3px 0 0 #a855f7;
+}
+
+.profile-sidebar-card button.active.danger {
+  border-color: rgba(248,113,113,.42);
+  background: rgba(239,68,68,.12);
+  color: #fecaca;
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
+.profile-sidebar-card button:focus-visible,
+.profile-page-shell button:focus-visible,
+.profile-page-shell a:focus-visible,
+.profile-form input:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, .78);
+  outline-offset: 3px;
+}
+
+.profile-page-shell button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+  transform: none;
+}
+
+.profile-page-shell .profile-hero-actions .secondary-btn,
+.profile-page-shell .profile-section-header .secondary-btn {
+  border: 1px solid rgba(96, 165, 250, .34);
+  background: rgba(15, 23, 42, .92);
+  color: #e0f2fe;
+}
+
+.profile-page-shell .profile-hero-actions .secondary-btn:hover,
+.profile-page-shell .profile-section-header .secondary-btn:hover {
+  border-color: rgba(96, 165, 250, .58);
+  background: rgba(30, 41, 59, .96);
+  color: #fff;
+}
+
+.profile-page-shell .profile-item-actions button,
+.profile-page-shell .primary-btn,
+.profile-page-shell .secondary-btn,
+.profile-page-shell .danger-btn,
+.profile-page-shell .danger-outline-btn {
+  border-radius: 12px;
 }
 /* =========================================================
    PROFILE CONTENT CARD
@@ -957,6 +1011,43 @@
 
   color:
     var(--text-secondary);
+}
+
+.profile-project-links {
+
+  display: flex;
+
+  flex-wrap: wrap;
+
+  gap: 8px;
+
+  margin-top: 12px;
+}
+
+.profile-project-links a {
+
+  padding: 6px 10px;
+
+  border: 1px solid rgba(96,165,250,.24);
+
+  border-radius: 999px;
+
+  color: #bfdbfe;
+
+  background: rgba(59,130,246,.08);
+
+  font-size: .82rem;
+
+  text-decoration: none;
+}
+
+.profile-project-links a:hover,
+.profile-project-links a:focus-visible {
+
+  border-color: rgba(96,165,250,.55);
+
+  background: rgba(59,130,246,.16);
+
 }
 
 /* =========================================================
@@ -1616,6 +1707,10 @@
 ========================================================= */
 
 @media (max-width:768px){
+
+  .profile-page-shell {
+    margin-top: 104px;
+  }
 
   .profile-stats-grid {
 

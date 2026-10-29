@@ -1,14 +1,20 @@
 'use client'
 
+
+import { accountStorage as privateStorage } from '../lib/accountStorage.js'
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { auth, signOut } from '../lib/firebase'
+
+const localStorage = typeof window !== 'undefined' ? window.localStorage : null
 
 export default function ProfileMenu() {
 
   const router = useRouter()
   const pathname = usePathname()
   const menuRef = useRef(null)
+  const triggerRef = useRef(null)
 
   const [open, setOpen] = useState(false)
   const [ready, setReady] = useState(false)
@@ -63,30 +69,22 @@ export default function ProfileMenu() {
       if (typeof window === 'undefined') return
 
       const history = safeParse(
-        localStorage.getItem(
-          'resumemind_analysis_history'
-        ) || '[]',
+        privateStorage.getItem('resumemind_analysis_history') || '[]',
         []
       )
 
       const reports = safeParse(
-        localStorage.getItem(
-          'resumemind_saved_reports'
-        ) || '[]',
+        privateStorage.getItem('resumemind_saved_reports') || '[]',
         []
       )
 
       const resumes =
         safeParse(
-          localStorage.getItem(
-            'resumemind_saved_resumes'
-          ) || '[]',
+          privateStorage.getItem('resumemind_saved_resumes') || '[]',
           []
         ) ||
         safeParse(
-          localStorage.getItem(
-            'resumemind_created_resumes'
-          ) || '[]',
+          privateStorage.getItem('resumemind_created_resumes') || '[]',
           []
         )
 
@@ -140,14 +138,7 @@ export default function ProfileMenu() {
           firebaseUser.photoURL ||
 
           firebaseUser.providerData?.[0]?.photoURL ||
-
-          `https://ui-avatars.com/api/?name=${
-            encodeURIComponent(
-              firebaseUser.displayName ||
-              firebaseUser.email ||
-              'User'
-            )
-          }&background=0D8ABC&color=fff`,
+          '',
 
         provider: providerId,
 
@@ -195,7 +186,7 @@ export default function ProfileMenu() {
 
           } else {
 
-            loadUserFromStorage()
+            setUser(null)
           }
 
           loadStats()
@@ -219,6 +210,11 @@ export default function ProfileMenu() {
       loadStats
     )
 
+    window.addEventListener(
+      'resumemind:workspace-updated',
+      loadStats
+    )
+
     return () => {
 
       if (unsubscribe) {
@@ -234,36 +230,43 @@ export default function ProfileMenu() {
         'focus',
         loadStats
       )
+
+      window.removeEventListener(
+        'resumemind:workspace-updated',
+        loadStats
+      )
     }
 
   }, [pathname])
 
   useEffect(() => {
+    setOpen(false)
+  }, [pathname])
 
-    const handleClickOutside = (event) => {
+  useEffect(() => {
+    if (!open) return undefined
 
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(event.target)
-      ) {
+    const handlePointerDown = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
         setOpen(false)
       }
     }
 
-    document.addEventListener(
-      'mousedown',
-      handleClickOutside
-    )
-
-    return () => {
-
-      document.removeEventListener(
-        'mousedown',
-        handleClickOutside
-      )
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
 
-  }, [])
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
 
 if (!ready) {
   return null
@@ -271,7 +274,12 @@ if (!ready) {
 
 if (!user) {
   return (
-    <button className="profile-floating-button">
+    <button
+      type="button"
+      className="profile-floating-button"
+      onClick={() => router.push('/login')}
+      aria-label="Sign in"
+    >
       U
     </button>
   )
@@ -297,48 +305,26 @@ if (!user) {
     email?.charAt(0)?.toUpperCase() ||
     'U'
 
-  const goTo = (path) => {
-
-    setOpen(false)
-    router.push(path)
-  }
-
   const handleLogout = async () => {
+    setOpen(false)
+
+    privateStorage.removeItem('resumemind_latest_analysis')
+    privateStorage.removeItem('resumemind_latest_meta')
 
     try {
-
       await signOut(auth)
-
-    } catch {
-
-      // Ignore logout issue
-    } finally {
-
-      localStorage.removeItem(
-        'resumemind_user'
-      )
-
-      localStorage.removeItem(
-        'resumemind_user_profile'
-      )
-
-      localStorage.removeItem(
-        'resumemind_session'
-      )
-
-      localStorage.removeItem(
-        'resumemind_latest_analysis'
-      )
-
-      localStorage.removeItem(
-        'resumemind_latest_meta'
-      )
-
-      setOpen(false)
-      setUser(null)
-
-      router.push('/login')
+    } catch (error) {
+      console.error('Firebase sign-out failed.')
+      window.alert('Unable to sign out right now. Please try again.')
+      return
     }
+
+    localStorage.removeItem('resumemind_user')
+    localStorage.removeItem('resumemind_user_profile')
+    localStorage.removeItem('resumemind_session')
+    setOpen(false)
+    setUser(null)
+    router.push('/login')
   }
 
   return (
@@ -349,10 +335,14 @@ if (!user) {
     >
 
       <button
+        ref={triggerRef}
         type="button"
         className="profile-floating-button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label="Open profile menu"
+        aria-label={open ? 'Close profile menu' : 'Open profile menu'}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-controls="profile-floating-dropdown"
       >
 
         {
@@ -381,9 +371,14 @@ if (!user) {
       {
         open ? (
 
-          <div className="profile-floating-dropdown">
+          <div
+            id="profile-floating-dropdown"
+            className="profile-floating-dropdown"
+            role="menu"
+            aria-label="Account menu"
+          >
 
-            <div className="profile-dropdown-header">
+            <div className="profile-dropdown-header" role="presentation">
 
               <div className="profile-dropdown-avatar">
 
@@ -409,9 +404,9 @@ if (!user) {
 
               </div>
 
-              <div>
-                <h3>{displayName}</h3>
-                <p>{email}</p>
+              <div className="profile-dropdown-account">
+                <h3 title={displayName}>{displayName}</h3>
+                <p title={email}>{email}</p>
               </div>
 
             </div>
@@ -434,59 +429,28 @@ if (!user) {
               </div>
 
             </div>
-            <div className="dropdown-profile-completion">
-
-  <div className="dropdown-profile-completion-header">
-    <span>Profile Completion</span>
-    <strong>88%</strong>
-  </div>
-
-  <div className="dropdown-profile-bar">
-    <div
-      className="dropdown-profile-fill"
-      style={{ width: '88%' }}
-    />
-  </div>
-
-</div>
-
-            <div className="profile-dropdown-actions">
-
+            <nav className="profile-dropdown-actions" aria-label="Account actions">
+              <Link href="/history" role="menuitem" onClick={() => setOpen(false)}>
+                <span aria-hidden="true">📁</span><span>Analysis History</span>
+              </Link>
+              <Link href="/company-match" role="menuitem" onClick={() => setOpen(false)}>
+                <span aria-hidden="true">🎯</span><span>Company Match</span>
+              </Link>
+              <Link href="/profile" role="menuitem" onClick={() => setOpen(false)}>
+                <span aria-hidden="true">👤</span><span>Your Profile</span>
+              </Link>
+              <Link href="/settings" role="menuitem" onClick={() => setOpen(false)}>
+                <span aria-hidden="true">⚙️</span><span>Settings</span>
+              </Link>
               <button
                 type="button"
-                onClick={() => goTo('/history')}
-              >
-                📁 Analysis History
-              </button>
-              <button
-                type="button"
-                onClick={() => goTo('/company-match')}
-              >
-                🎯 Company Match
-              </button>
-              <button
-                type="button"
-                onClick={() => goTo('/profile')}
-              >
-                👤 Your Profile
-              </button>
-
-              <button
-                type="button"
-                onClick={() => goTo('/settings')}
-              >
-                ⚙️ Settings
-              </button>
-
-              <button
-                type="button"
+                role="menuitem"
                 className="logout-profile-btn"
                 onClick={handleLogout}
               >
-                🚪 Logout
+                <span aria-hidden="true">🚪</span><span>Logout</span>
               </button>
-
-            </div>
+            </nav>
 
           </div>
 

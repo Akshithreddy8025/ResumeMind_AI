@@ -2,17 +2,13 @@ const {
   GoogleGenerativeAI
 } = require('@google/generative-ai')
 
-// ===============================
-// ENV CHECK
-// ===============================
-
-if (!process.env.GEMINI_API_KEY) {
-  console.error('Missing GEMINI_API_KEY in environment variables')
+function getGenerativeModel(options) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('Gemini service is not configured')
+  }
+  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+  return genAI.getGenerativeModel(options)
 }
-
-const genAI = new GoogleGenerativeAI(
-  process.env.GEMINI_API_KEY
-)
 
 // ===============================
 // MASTER SKILL DATABASE
@@ -554,17 +550,15 @@ const safeJsonParse = (text) => {
     const lastBrace = cleanResponse.lastIndexOf('}')
 
     if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-      console.error('Raw Gemini Response:', cleanResponse)
-      throw new Error('Gemini did not return a valid JSON object')
+      throw new Error('Gemini returned an invalid response')
     }
 
     const jsonText = cleanResponse.slice(firstBrace, lastBrace + 1)
 
     return JSON.parse(jsonText)
   } catch (error) {
-    console.error('JSON Parse Error:', error.message)
-    console.error('Original Gemini Text:', text)
-    throw error
+    console.error('Gemini response could not be parsed')
+    throw new Error('Gemini returned an invalid response')
   }
 }
 
@@ -658,9 +652,11 @@ exports.analyzeResume = async (
   resumeText,
   company,
   role,
-  jobDescription
+  jobDescription,
+  analysisDepth = 'Detailed'
 ) => {
   try {
+    const normalizedDepth = ['Quick', 'Detailed', 'Expert'].includes(analysisDepth) ? analysisDepth : 'Detailed'
     const calculated = calculateScores(
       resumeText,
       jobDescription,
@@ -679,7 +675,7 @@ exports.analyzeResume = async (
       role
     )
 
-    const model = genAI.getGenerativeModel({
+    const model = getGenerativeModel({
       model: 'gemini-2.5-flash-lite',
       generationConfig: {
         temperature: 0.1,
@@ -692,6 +688,9 @@ exports.analyzeResume = async (
 You are an expert ATS resume reviewer and technical recruiter.
 
 Analyze the resume against the selected company, role, and job description.
+
+Analysis Depth:
+${normalizedDepth === 'Quick' ? 'Provide a concise review: keep strengths, weaknesses, and improvement priorities brief, with at most the highest-impact items.' : normalizedDepth === 'Expert' ? 'Provide an expert-level review: use specific evidence, detailed priority ordering, and nuanced recruiter-facing explanations while preserving all calculated scores.' : 'Provide a balanced detailed review with useful strengths, weaknesses, and ordered improvement actions.'}
 
 IMPORTANT:
 - Return a valid JSON object only.
@@ -750,8 +749,6 @@ Return this exact JSON structure:
 
     const response = result.response.text()
 
-    console.log('Raw Gemini Response:', response)
-
     const ai = safeJsonParse(response)
 
     return {
@@ -796,26 +793,8 @@ Return this exact JSON structure:
           : []
     }
   } catch (error) {
-    console.error('Gemini Error Message:', error.message)
-    console.error('Gemini Error Stack:', error.stack)
-
-    if (error.status || error.statusText) {
-      console.error('Gemini Error Status:', error.status)
-      console.error('Gemini Error Status Text:', error.statusText)
-    }
-
-    try {
-      console.error('Full Gemini Error:', JSON.stringify(error, null, 2))
-    } catch (jsonError) {
-      console.error('Could not stringify Gemini error')
-    }
-
-    return buildFallbackAnalysis(
-      resumeText,
-      company,
-      role,
-      jobDescription
-    )
+    console.error('Gemini analysis request failed')
+    throw new Error('Gemini analysis request failed')
   }
 }
 
@@ -828,13 +807,15 @@ exports.generateResumeFeedback = async ({
   company = '',
   role = '',
   jobDescription = '',
+  analysisDepth = 'Detailed',
   scores = {}
 }) => {
   const analysis = await exports.analyzeResume(
     resumeText,
     company,
     role,
-    jobDescription
+    jobDescription,
+    ['Quick', 'Detailed', 'Expert'].includes(analysisDepth) ? analysisDepth : 'Detailed'
   )
 
   return {
