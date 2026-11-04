@@ -1,13 +1,31 @@
-node_modules
-.next
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
-uploads
-dist
-build
+client/.env.local
+
+# User uploads
+uploads/
+
+# Build outputs
+dist/
+build/
+
+# Firebase service account credentials
 **/*service-account*.json
 **/*service_account*.json
 **/*serviceAccount*.json
-**/firebase-adminsdk*.jsonclient/.env.local
-client/.env.local
+**/firebase-adminsdk*.json
+
+# Large archive files
+*.zip
+
+# Temporary files
+tatus
