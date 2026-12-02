@@ -11,8 +11,12 @@ const app = createApp({
   generateOptimizedResume
 })
 
+module.exports = app
+
 const PORT = Number(process.env.PORT) || 5000
 
-app.listen(PORT, () => {
-  console.log(`ResumeMind API listening on port ${PORT}`)
-})
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`ResumeMind API listening on port ${PORT}`)
+  })
+}

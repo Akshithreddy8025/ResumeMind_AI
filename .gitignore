@@ -29,3 +29,5 @@ build/
 
 # Temporary files
 tatus
+
+server/.tsupgrader/
