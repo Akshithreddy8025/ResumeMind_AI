@@ -216,7 +216,7 @@ export default function UploadBox({
 
   const getErrorMessage = (error) => {
     if (error?.code === 'ECONNABORTED') {
-      return 'Backend is taking too long. Render may be waking up. Please try again in a few seconds.'
+      return 'The backend is taking too long to respond. Please try again in a few seconds.'
     }
 
     if (error?.response?.data?.message) {

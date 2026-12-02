@@ -26,14 +26,13 @@ https://resumemind-ai-alpha.vercel.app
 
 ### Backend
 
-```txt
-<Set during Vercel backend deployment>
-```
+The backend is an internal Vercel service. Public API routes are available on the
+frontend domain under `/api/*`.
 
 ### Backend Health Check
 
 ```txt
-<Backend URL>/api/health
+/api/health
 ```
 
 ---
@@ -219,7 +218,7 @@ The resume uses:
 | File Upload | React Dropzone, Multer |
 | Resume Parsing | PDF-Parse |
 | Styling | Custom CSS, Glassmorphism UI |
-| Deployment | Vercel + Render |
+| Deployment | Vercel Services (`client` + `server`) |
 
 ---
 
@@ -350,8 +349,9 @@ For local development:
 NEXT_PUBLIC_API_URL=http://localhost:5000
 ```
 
-For Vercel deployment, set `NEXT_PUBLIC_API_URL` to the deployed backend URL.
-Do not commit the production URL or fallback to an obsolete backend.
+This variable is used only during local development. In production, browser requests
+use same-origin `/api/*` paths and are routed to the backend service by the root
+`vercel.json`.
 
 ---
 
@@ -370,7 +370,7 @@ GEMINI_API_KEY=your_gemini_api_key
 PORT=5000
 FIREBASE_PROJECT_ID=your_firebase_project_id
 FIREBASE_SERVICE_ACCOUNT_JSON=your_service_account_json
-CLIENT_ORIGINS=http://localhost:3000,https://your-frontend.example
+CLIENT_ORIGINS=http://localhost:3000,https://resumemind-ai-alpha.vercel.app
 AI_RATE_LIMIT_WINDOW_MS=60000
 AI_ANALYZE_RATE_LIMIT_MAX=10
 AI_RESUME_RATE_LIMIT_MAX=5
@@ -383,8 +383,10 @@ credential must belong to the same Firebase project as the client sign-in projec
 Never commit service-account credentials or put them in a `NEXT_PUBLIC_*` variable.
 See `server/.env.example` for placeholder-only settings.
 
-The only frontend environment variable currently read by the application is
-`NEXT_PUBLIC_API_URL`. Firebase's browser configuration is currently embedded in
+The frontend reads `NEXT_PUBLIC_API_URL` only in development. The Vercel `client`
+service has a `BACKEND_INTERNAL_URL` binding, but it is server-only and is not used by
+browser code; there are currently no Next.js server-side calls to the backend.
+Firebase's browser configuration is currently embedded in
 `client/lib/firebase.js`; its web API key is public client configuration, not an
 Admin credential. If changing Firebase projects, update the browser configuration
 and `FIREBASE_PROJECT_ID` together, and configure appropriate Firebase API key
@@ -416,38 +418,24 @@ If your deployed domain changes, add the new domain in Firebase Authorized Domai
 
 ## 🚀 Deployment
 
-### Frontend Deployment
+Deploy the repository root as **one Vercel project**. The root `vercel.json` defines
+two services:
 
-Frontend is deployed using Vercel.
+- `client`: Next.js frontend rooted at `client/`, serving public `/`.
+- `server`: Express backend rooted at `server/`, receiving public `/api/*`.
 
-Vercel environment variable:
+The client service has a Vercel service binding named `BACKEND_INTERNAL_URL`. Vercel
+provides it for server-side service-to-service calls; do not expose it to browser code
+or manually add it to `.env.example`. The current frontend makes its backend requests
+from client components, so production uses same-origin `/api/*` instead.
 
-```env
-NEXT_PUBLIC_API_URL=<deployed-backend-url>
-```
-
-Frontend live URL:
-
-```txt
-https://resumemind-ai-alpha.vercel.app
-```
-
----
-
-### Backend Deployment
-
-Deploy the backend from `server/` as a separate Vercel project.
-Ensure the backend uses Node.js 22 or newer as required by `server/package.json`.
-
-Backend live URL: set in Vercel after deployment.
-
-Health check:
+The public health check is:
 
 ```txt
-<Backend URL>/api/health
+https://resumemind-ai-alpha.vercel.app/api/health
 ```
 
-Vercel backend environment variables:
+Configure these backend variables as Vercel service environment settings/secrets:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
@@ -456,17 +444,15 @@ FIREBASE_SERVICE_ACCOUNT_JSON=store-this-as-a-vercel-secret
 CLIENT_ORIGINS=http://localhost:3000,https://resumemind-ai-alpha.vercel.app
 ```
 
-Configure these values in Render's secret/environment settings, not in source control.
-Set the frontend API URL in Vercel and list each exact deployed frontend origin in
-`CLIENT_ORIGINS`. The default CORS list also supports the existing frontend deployments
-and local development; setting `CLIENT_ORIGINS` replaces that list.
+Set `CLIENT_ORIGINS` to the exact public frontend origin and localhost for development.
+Do not use wildcard CORS. Set secrets in Vercel, not in source control.
 
 Firebase Console deployment steps:
 
 1. Confirm Email/Password and Google providers remain enabled in Authentication.
 2. Confirm the deployed frontend domain is in Authentication's authorized domains.
 3. Create/identify a Firebase Admin service account for the same project and provide
-   its credentials to Render as `FIREBASE_SERVICE_ACCOUNT_JSON` (or use mounted ADC).
+   its credentials to Vercel as `FIREBASE_SERVICE_ACCOUNT_JSON` (or use supported ADC).
 4. Do not commit the downloaded credential file or paste its contents into source files.
 
 ### Privacy and data handling (source-code observations)
@@ -507,19 +493,19 @@ Firebase Console deployment steps:
    npm start
    ```
 
-3. Configure the Vercel project root as `client`, install with `npm ci`, build with
-   `npm run build`, and set `NEXT_PUBLIC_API_URL` to the deployed backend base URL.
-4. Configure the Render service root as `server`, build with `npm ci`, start with
-   `npm start`, and set the backend variables listed in `server/.env.example` as platform
-   environment settings/secrets. Set Node.js 22 or newer.
+3. Configure the repository root as a single Vercel project using `vercel.json`.
+   It defines the `client` and `server` services, their roots, the internal binding,
+   and the public `/api/*` and `/` routes.
+4. Configure backend variables listed in `server/.env.example` as Vercel service
+   environment settings/secrets. Use Node.js 22 or newer for the server.
 5. In Firebase Console, confirm that the browser config and Admin credentials refer to
    the same project; enable only the intended providers, add each deployed frontend
    hostname to Authorized domains, and configure the Microsoft OAuth provider if enabled.
-6. Set `CLIENT_ORIGINS` to the exact HTTPS frontend origin(s), without paths or trailing
+6. Set `CLIENT_ORIGINS` to the exact HTTPS frontend origin, without paths or trailing
    route segments. Set `GEMINI_API_KEY`, `FIREBASE_PROJECT_ID`, and one supported Firebase
    Admin credential source. `PORT` and the AI rate-limit variables are optional; defaults
    are documented in `server/.env.example`.
-7. Verify the public backend health endpoint and run an authenticated, non-sensitive
+7. Verify the public `/api/health` endpoint and run an authenticated, non-sensitive
    smoke test after staging is configured. Do not use a real resume for smoke testing.
 
 The browser Firebase configuration is compiled into the frontend today; it is not read
@@ -528,7 +514,7 @@ restrict it in Firebase/Google Cloud settings, and never place Firebase Admin se
 account credentials in frontend configuration.
 
 The AI limits default to 10 analyses and 5 optimized-resume generations per Firebase UID
-per 60 seconds. The limiter is in-memory and per backend process; with multiple Render
+per 60 seconds. The limiter is in-memory and per backend process; with multiple server
 instances, each instance has its own counter. Use a shared store-backed limiter if strict
 cross-instance enforcement is required.
 

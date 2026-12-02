@@ -1,23 +1,26 @@
 import axios from 'axios'
 import { auth } from './firebase'
 
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim()
+const isDevelopment = process.env.NODE_ENV === 'development'
+const configuredApiUrl = isDevelopment
+  ? process.env.NEXT_PUBLIC_API_URL?.trim()
+  : null
 
 export const API_BASE_URL = configuredApiUrl
   ? configuredApiUrl.replace(/\/+$/, '')
   : null
 
 const API = axios.create({
-  baseURL: API_BASE_URL
+  baseURL: API_BASE_URL || undefined
 })
 
 export function getApiUrl(path) {
-  if (!API_BASE_URL) {
+  if (isDevelopment && !API_BASE_URL) {
     throw new Error(
-      'NEXT_PUBLIC_API_URL is not configured. Set it to the ResumeMind backend URL.'
+      'NEXT_PUBLIC_API_URL is not configured. Set it to the local ResumeMind backend URL.'
     )
   }
-  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+  return path.startsWith('/') ? path : `/${path}`
 }
 
 export async function getFirebaseAuthorizationHeader() {
