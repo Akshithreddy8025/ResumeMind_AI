@@ -62,6 +62,24 @@ function bearer(token = 'valid-test-token') {
   return { Authorization: `Bearer ${token}` }
 }
 
+test('CORS accepts the configured production frontend origin', async () => {
+  const { app } = createTestApp({
+    env: {
+      CLIENT_ORIGINS: 'http://localhost:3000,https://resumemind-ai-alpha.vercel.app',
+      AI_RATE_LIMIT_WINDOW_MS: '60000',
+      AI_ANALYZE_RATE_LIMIT_MAX: '10',
+      AI_RESUME_RATE_LIMIT_MAX: '5'
+    }
+  })
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://resumemind-ai-alpha.vercel.app' }
+    })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://resumemind-ai-alpha.vercel.app')
+  })
+})
+
 test('protected AI endpoints reject requests without a token', async () => {
   const { app } = createTestApp()
   await withServer(app, async (baseUrl) => {

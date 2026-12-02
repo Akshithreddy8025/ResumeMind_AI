@@ -21,19 +21,19 @@ Built with a premium SaaS-style interface, ResumeMind AI delivers a professional
 ### Frontend
 
 ```txt
-https://resume-mind-ai-plum.vercel.app
+https://resumemind-ai-alpha.vercel.app
 ```
 
 ### Backend
 
 ```txt
-https://resumemind-ai.onrender.com
+<Set during Vercel backend deployment>
 ```
 
 ### Backend Health Check
 
 ```txt
-https://resumemind-ai.onrender.com/api/health
+<Backend URL>/api/health
 ```
 
 ---
@@ -350,11 +350,8 @@ For local development:
 NEXT_PUBLIC_API_URL=http://localhost:5000
 ```
 
-For Vercel deployment:
-
-```env
-NEXT_PUBLIC_API_URL=https://resumemind-ai.onrender.com
-```
+For Vercel deployment, set `NEXT_PUBLIC_API_URL` to the deployed backend URL.
+Do not commit the production URL or fallback to an obsolete backend.
 
 ---
 
@@ -410,7 +407,7 @@ Add authorized domains:
 
 ```txt
 localhost
-resume-mind-ai-plum.vercel.app
+resumemind-ai-alpha.vercel.app
 ```
 
 If your deployed domain changes, add the new domain in Firebase Authorized Domains.
@@ -426,42 +423,37 @@ Frontend is deployed using Vercel.
 Vercel environment variable:
 
 ```env
-NEXT_PUBLIC_API_URL=https://resumemind-ai.onrender.com
+NEXT_PUBLIC_API_URL=<deployed-backend-url>
 ```
 
 Frontend live URL:
 
 ```txt
-https://resume-mind-ai-plum.vercel.app
+https://resumemind-ai-alpha.vercel.app
 ```
 
 ---
 
 ### Backend Deployment
 
-Backend is deployed using Render.
-Ensure the Render service uses Node.js 22 or newer as required by
-`server/package.json`.
+Deploy the backend from `server/` as a separate Vercel project.
+Ensure the backend uses Node.js 22 or newer as required by `server/package.json`.
 
-Backend live URL:
-
-```txt
-https://resumemind-ai.onrender.com
-```
+Backend live URL: set in Vercel after deployment.
 
 Health check:
 
 ```txt
-https://resumemind-ai.onrender.com/api/health
+<Backend URL>/api/health
 ```
 
-Render environment variable:
+Vercel backend environment variables:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 FIREBASE_PROJECT_ID=your_firebase_project_id
-FIREBASE_SERVICE_ACCOUNT_JSON=store-this-as-a-render-secret
-CLIENT_ORIGINS=https://resume-mind-ai-plum.vercel.app
+FIREBASE_SERVICE_ACCOUNT_JSON=store-this-as-a-vercel-secret
+CLIENT_ORIGINS=http://localhost:3000,https://resumemind-ai-alpha.vercel.app
 ```
 
 Configure these values in Render's secret/environment settings, not in source control.
@@ -564,7 +556,8 @@ npm test
 Backend CORS should allow:
 
 ```txt
-https://resume-mind-ai-plum.vercel.app
+http://localhost:3000
+https://resumemind-ai-alpha.vercel.app
 ```
 
 ---

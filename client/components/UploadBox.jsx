@@ -4,10 +4,9 @@
 import { accountStorage as localStorage } from '../lib/accountStorage.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useDropzone } from 'react-dropzone'
-import axios from 'axios'
 import { FiUploadCloud } from 'react-icons/fi'
 import { companyRoles } from '../data/companyRoles'
-import { API_BASE_URL, getFirebaseAuthorizationHeader } from '../lib/api'
+import API, { getApiUrl, getFirebaseAuthorizationHeader } from '../lib/api'
 import { auth } from '../lib/firebase'
 import { normalizeWorkflowPreferences } from '../lib/workflowPreferences.mjs'
 
@@ -343,8 +342,8 @@ export default function UploadBox({
         throw new Error('Your account changed during analysis. The result was not saved. Please try again.')
       }
 
-      const response = await axios.post(
-        `${API_BASE_URL}/api/analyze`,
+      const response = await API.post(
+        getApiUrl('/api/analyze'),
         formData,
         {
           headers,

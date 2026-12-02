@@ -4,7 +4,7 @@
 import { accountStorage as localStorage } from '../lib/accountStorage.js'
 import { useEffect, useState } from 'react'
 import OptimizedResumePreview from './OptimizedResumePreview'
-import { API_BASE_URL, getFirebaseAuthorizationHeader } from '../lib/api'
+import API, { getApiUrl, getFirebaseAuthorizationHeader } from '../lib/api'
 import { auth } from '../lib/firebase'
 import { normalizeWorkflowPreferences } from '../lib/workflowPreferences.mjs'
 
@@ -291,23 +291,19 @@ const ResumeBuilderWizard = ({
         throw new Error('Your account changed during resume generation. Please try again.')
       }
 
-      const response = await fetch(
-        `${API_BASE_URL}/api/resume/generate-optimized`,
+      const response = await API.post(
+        getApiUrl('/api/resume/generate-optimized'),
         {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...await getFirebaseAuthorizationHeader()
-          },
-          body: JSON.stringify({
-            oldResumeText: sourceResumeText,
-            analysis,
-            userAnswers,
-            targetRole,
-            targetCompany,
-            jobDescription,
-            resumeTone
-          })
+          oldResumeText: sourceResumeText,
+          analysis,
+          userAnswers,
+          targetRole,
+          targetCompany,
+          jobDescription,
+          resumeTone
+        },
+        {
+          headers: await getFirebaseAuthorizationHeader()
         }
       )
 
@@ -315,11 +311,7 @@ const ResumeBuilderWizard = ({
         throw new Error('Your account changed during resume generation. The result was not saved.')
       }
 
-      const result = await response.json()
-
-      if (!response.ok) {
-        throw new Error(result.message || 'Failed to generate optimized resume')
-      }
+      const result = response.data
 
       if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
         throw new Error('The resume service returned an invalid response. Please try again later.')
