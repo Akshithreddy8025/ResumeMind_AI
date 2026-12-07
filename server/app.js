@@ -17,7 +17,7 @@ function configuredOrigins(env) {
     ? env.CLIENT_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
     : [
         'http://localhost:3000',
-        'https://resumemind-ai-alpha.vercel.app'
+      'https://resumemindai-kappa.vercel.app'
       ]
 
   return new Set(configured)

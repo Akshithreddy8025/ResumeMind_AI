@@ -21,7 +21,7 @@ Built with a premium SaaS-style interface, ResumeMind AI delivers a professional
 ### Frontend
 
 ```txt
-https://resumemind-ai-alpha.vercel.app
+https://resumemindai-kappa.vercel.app
 ```
 
 ### Backend
@@ -368,9 +368,9 @@ Add:
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 PORT=5000
-FIREBASE_PROJECT_ID=your_firebase_project_id
+FIREBASE_PROJECT_ID=ai-resume-6d715
 FIREBASE_SERVICE_ACCOUNT_JSON=your_service_account_json
-CLIENT_ORIGINS=http://localhost:3000,https://resumemind-ai-alpha.vercel.app
+CLIENT_ORIGINS=http://localhost:3000,https://resumemindai-kappa.vercel.app
 AI_RATE_LIMIT_WINDOW_MS=60000
 AI_ANALYZE_RATE_LIMIT_MAX=10
 AI_RESUME_RATE_LIMIT_MAX=5
@@ -409,7 +409,7 @@ Add authorized domains:
 
 ```txt
 localhost
-resumemind-ai-alpha.vercel.app
+resumemindai-kappa.vercel.app
 ```
 
 If your deployed domain changes, add the new domain in Firebase Authorized Domains.
@@ -432,16 +432,16 @@ from client components, so production uses same-origin `/api/*` instead.
 The public health check is:
 
 ```txt
-https://resumemind-ai-alpha.vercel.app/api/health
+https://resumemindai-kappa.vercel.app/api/health
 ```
 
 Configure these backend variables as Vercel service environment settings/secrets:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
-FIREBASE_PROJECT_ID=your_firebase_project_id
+FIREBASE_PROJECT_ID=ai-resume-6d715
 FIREBASE_SERVICE_ACCOUNT_JSON=store-this-as-a-vercel-secret
-CLIENT_ORIGINS=http://localhost:3000,https://resumemind-ai-alpha.vercel.app
+CLIENT_ORIGINS=http://localhost:3000,https://resumemindai-kappa.vercel.app
 ```
 
 Set `CLIENT_ORIGINS` to the exact public frontend origin and localhost for development.
@@ -543,7 +543,7 @@ Backend CORS should allow:
 
 ```txt
 http://localhost:3000
-https://resumemind-ai-alpha.vercel.app
+https://resumemindai-kappa.vercel.app
 ```
 
 ---

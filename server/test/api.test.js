@@ -67,7 +67,7 @@ function bearer(token = 'valid-test-token') {
 test('CORS accepts the configured production frontend origin', async () => {
   const { app } = createTestApp({
     env: {
-      CLIENT_ORIGINS: 'http://localhost:3000,https://resumemind-ai-alpha.vercel.app',
+      CLIENT_ORIGINS: 'http://localhost:3000,https://resumemindai-kappa.vercel.app',
       AI_RATE_LIMIT_WINDOW_MS: '60000',
       AI_ANALYZE_RATE_LIMIT_MAX: '10',
       AI_RESUME_RATE_LIMIT_MAX: '5'
@@ -75,10 +75,10 @@ test('CORS accepts the configured production frontend origin', async () => {
   })
   await withServer(app, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/health`, {
-      headers: { Origin: 'https://resumemind-ai-alpha.vercel.app' }
+      headers: { Origin: 'https://resumemindai-kappa.vercel.app' }
     })
     assert.equal(response.status, 200)
-    assert.equal(response.headers.get('access-control-allow-origin'), 'https://resumemind-ai-alpha.vercel.app')
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://resumemindai-kappa.vercel.app')
   })
 })
 
@@ -106,10 +106,23 @@ test('invalid and expired Firebase tokens receive 401', async () => {
   })
 })
 
-test('Firebase verification logs only the error code and preserves the invalid-token response', async (t) => {
+test('Firebase verification logs sanitized error details and preserves the invalid-token response', async (t) => {
+  const apiKey = `AIza${'A'.repeat(35)}`
+  const cause = Object.assign(
+    new Error(`service_account_json={"client_email":"private@example.com","private_key":"PRIVATE_SECRET"} api_key=${apiKey}`),
+    { errno: 'ECONNRESET', syscall: 'connect' }
+  )
   const verificationError = Object.assign(
-    new Error('sensitive verification details'),
-    { code: 'auth/id-token-expired' }
+    new Error(`Failed to verify do-not-log-this-token; private_key=PRIVATE_KEY_SECRET; ${apiKey}`),
+    {
+      name: 'FirebaseError',
+      cause,
+      httpResponse: {
+        status: 503,
+        headers: { authorization: 'do-not-log-this-header' },
+        data: { private_key: 'do-not-log-this-body' }
+      }
+    }
   )
   const { app } = createTestApp({ verifyIdToken: async () => { throw verificationError } })
   const originalWarn = console.warn
@@ -125,12 +138,66 @@ test('Firebase verification logs only the error code and preserves the invalid-t
       method: 'POST',
       headers: bearer('do-not-log-this-token')
     })
-    assert.equal(response.status, 401)
+    assert.equal(response.status, 503)
     assert.deepEqual(warnings, [[
       'Firebase ID token verification failed',
-      { code: 'auth/id-token-expired' }
+      {
+        stage: 'ID_TOKEN_VERIFICATION',
+        error: {
+          name: 'FirebaseError',
+          code: 'UNKNOWN',
+          message: `Failed to verify [REDACTED_TOKEN]; private_key=[REDACTED]; [REDACTED_API_KEY]`,
+          httpStatus: 503,
+          cause: {
+            name: 'Error',
+            code: 'UNKNOWN',
+            message: 'service_account_json=[REDACTED] api_key=[REDACTED]',
+            errno: 'ECONNRESET',
+            syscall: 'connect'
+          }
+        },
+        firebaseAdmin: {
+          initialized: false,
+          initializationState: 'not-initialized',
+          projectId: null,
+          serviceAccountProjectId: null,
+          adminAppCount: 0
+        }
+      }
     ]])
-    assert.doesNotMatch(JSON.stringify(warnings), /do-not-log-this-token|sensitive verification details/)
+    assert.doesNotMatch(
+      JSON.stringify(warnings),
+      /do-not-log-this-token|PRIVATE_KEY_SECRET|PRIVATE_SECRET|private@example.com|do-not-log-this-header|do-not-log-this-body|AIza/
+    )
+  })
+})
+
+test('Firebase initialization failures are logged with the initialization stage', async (t) => {
+  const initializationError = Object.assign(
+    new Error('Firebase Admin initialization failed'),
+    {
+      code: 'FIREBASE_ADMIN_INITIALIZATION_FAILED',
+      firebaseFailureStage: 'ADMIN_INITIALIZATION'
+    }
+  )
+  const { app } = createTestApp({
+    verifyIdToken: async () => { throw initializationError }
+  })
+  const originalWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => warnings.push(args)
+
+  t.after(() => {
+    console.warn = originalWarn
+  })
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: bearer()
+    })
+    assert.equal(response.status, 503)
+    assert.equal(warnings[0][1].stage, 'ADMIN_INITIALIZATION')
   })
 })
 
