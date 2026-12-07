@@ -9,7 +9,9 @@ function createTestApp(overrides = {}) {
 
   const app = createApp({
     verifyIdToken: async (token) => {
-      if (token !== 'valid-test-token') throw new Error('invalid token')
+      if (token !== 'valid-test-token') {
+        throw Object.assign(new Error('invalid token'), { code: 'auth/invalid-id-token' })
+      }
       return { uid: 'test-user' }
     },
     parsePdf: async () => ({ text: 'Candidate with JavaScript and React experience.' }),
@@ -101,6 +103,52 @@ test('invalid and expired Firebase tokens receive 401', async () => {
       headers: bearer('expired-or-invalid')
     })
     assert.equal(response.status, 401)
+  })
+})
+
+test('Firebase verification logs only the error code and preserves the invalid-token response', async (t) => {
+  const verificationError = Object.assign(
+    new Error('sensitive verification details'),
+    { code: 'auth/id-token-expired' }
+  )
+  const { app } = createTestApp({ verifyIdToken: async () => { throw verificationError } })
+  const originalWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => warnings.push(args)
+
+  t.after(() => {
+    console.warn = originalWarn
+  })
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: bearer('do-not-log-this-token')
+    })
+    assert.equal(response.status, 401)
+    assert.deepEqual(warnings, [[
+      'Firebase ID token verification failed',
+      { code: 'auth/id-token-expired' }
+    ]])
+    assert.doesNotMatch(JSON.stringify(warnings), /do-not-log-this-token|sensitive verification details/)
+  })
+})
+
+test('unexpected Firebase verification failures return 503 instead of an invalid-token response', async () => {
+  const verificationError = Object.assign(new Error('credential provider failure'), {
+    code: 'auth/internal-error'
+  })
+  const { app } = createTestApp({ verifyIdToken: async () => { throw verificationError } })
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: bearer()
+    })
+    assert.equal(response.status, 503)
+    assert.deepEqual(await response.json(), {
+      success: false,
+      message: 'Authentication service is temporarily unavailable.'
+    })
   })
 })
 

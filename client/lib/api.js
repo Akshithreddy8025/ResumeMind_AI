@@ -30,7 +30,7 @@ export async function getFirebaseAuthorizationHeader() {
     throw new Error('Your session has expired. Please sign in again.')
   }
 
-  const idToken = await user.getIdToken()
+  const idToken = await user.getIdToken(true)
   return { Authorization: `Bearer ${idToken}` }
 }
 
